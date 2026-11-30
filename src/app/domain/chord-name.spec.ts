@@ -62,6 +62,16 @@ describe('readChordName', () => {
         expect(read('Dsus4 — Open')).toEqual(['Dsus4', 'Open'])
     })
 
+    it('reads the mi and ma of lead sheets with the quality of the other spellings (music-notation #157)', () => {
+        const quality = (title: string) => readChordName(title, SHAPES)?.chord.quality
+        expect(read('Cmi7 - Open')).toEqual(['Cmi7', 'Open'])
+        expect(quality('Cmi7')).toBe('Minor 7')
+        expect(quality('CMI7')).toBe('Minor 7')
+        expect(quality('Cmi')).toBe('Minor')
+        expect(quality('Cma7 - Open')).toBe('Major 7')
+        expect(quality('Cmin7b5')).toBe('Minor 7 flat 5')
+    })
+
     it('reads a root stuck to its quality, as a template that joins them names the note', () => {
         expect(read('AMinor 7 - Open')).toEqual(['Am7', 'Open'])
         expect(read('C#Minor - A-shape barre')).toEqual(['C#m', 'A-shape barre'])
