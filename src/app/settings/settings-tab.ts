@@ -772,6 +772,7 @@ class ResetModal extends Modal {
 
     override onOpen(): void {
         this.setTitle(t('settings.reset.title'))
+        this.contentEl.addClass('mp-confirm')
         this.contentEl.createEl('p', {
             text: t('settings.reset.body')
         })
