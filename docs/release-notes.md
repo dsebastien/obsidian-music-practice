@@ -1,5 +1,12 @@
 # Release Notes
 
+## 0.30.2 (2026-12-15)
+
+### Fixed
+
+- Lists keep their bullets when you export a note to PDF. The plugin's styles reset some of Obsidian's own styles. Now they apply only to the plugin itself.
+- The "What's new" tab has its layout back.
+
 ## 0.30.1 (2026-11-30)
 
 Music Practice now reads chords written the lead sheet way, with "mi" for minor and "ma" for major. It bundles music-notation 0.26.1, the library that draws and plays the blocks.

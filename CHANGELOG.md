@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.30.2](https://github.com/dsebastien/obsidian-music-practice/compare/0.30.1...0.30.2) (2026-12-15)
+
+### Fixed
+
+- Lists keep their bullets when you export a note to PDF. The plugin's styles reset some of Obsidian's own styles. Now they apply only to the plugin itself.
+- The "What's new" tab has its layout back.
+
 ## [0.30.1](https://github.com/dsebastien/obsidian-music-practice/compare/0.30.0...0.30.1) (2026-11-30)
 
 Music Practice now reads chords written the lead sheet way, with "mi" for minor and "ma" for major. It bundles music-notation 0.26.1, the library that draws and plays the blocks.
@@ -636,6 +643,7 @@ The first release of Music Practice: learn an instrument in your notes.
 - A public API lets scripts and AI assistants log and plan practice with the same rules.
 
 Notation (chord diagrams, tabs and scores with playback) comes in 0.2.
+
 
 
 
