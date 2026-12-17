@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { fullScreenOf, leaveFullScreen, refocusWhenBack } from './full-screen'
+import { REFOCUS_MS, fullScreenOf, leaveFullScreen, refocusWhenBack } from './full-screen'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -165,13 +165,30 @@ describe('leaveFullScreen', () => {
 
 /**
  * A button in a section of the note: the section can be taken out of the page and put back
- * (`detach`, `attach`), as Obsidian's reading view does when the window resizes.
+ * (`detach`, `attach`), as Obsidian's reading view does when the window resizes or when the
+ * reader scrolls a long note. `onNodeInserted` keeps its listener for every insertion unless
+ * asked for once, as Obsidian's does. The page's clock moves with `wait`.
  */
 function sectionButton() {
     const events: string[] = []
-    const doc = { activeElement: null as unknown, body: { name: 'body' } }
+    let now = 0
+    let timers: { at: number; run: () => void; id: number }[] = []
+    let ids = 0
+    const doc = {
+        activeElement: null as unknown,
+        body: { name: 'body' },
+        defaultView: {
+            setTimeout: (run: () => void, ms: number) => {
+                timers.push({ at: now + ms, run, id: ++ids })
+                return ids
+            },
+            clearTimeout: (id: number) => {
+                timers = timers.filter((t) => t.id !== id)
+            }
+        }
+    }
     let focusout: ((event: { relatedTarget: unknown }) => void) | null = null
-    let inserted: (() => void) | null = null
+    let inserted: { listener: () => void; once: boolean }[] = []
     const button = {
         ownerDocument: doc,
         isConnected: true,
@@ -184,8 +201,12 @@ function sectionButton() {
         removeEventListener: () => {
             focusout = null
         },
-        onNodeInserted: (listener: () => void) => {
-            inserted = listener
+        onNodeInserted: (listener: () => void, once = false) => {
+            const entry = { listener, once }
+            inserted.push(entry)
+            return () => {
+                inserted = inserted.filter((e) => e !== entry)
+            }
         },
         focus: () => {
             events.push('focus')
@@ -200,7 +221,8 @@ function sectionButton() {
         button: fake<HTMLElement>(button),
         doc,
         events,
-        watching: () => focusout !== null,
+        /** Whether it still listens to the focus, to insertions, or has a timer. */
+        watching: () => focusout !== null || inserted.length > 0 || timers.length > 0,
         detach: async () => {
             button.isConnected = false
             blur(null)
@@ -208,7 +230,18 @@ function sectionButton() {
         },
         attach: () => {
             button.isConnected = true
-            inserted?.()
+            for (const entry of [...inserted]) {
+                if (entry.once) inserted = inserted.filter((e) => e !== entry)
+                entry.listener()
+            }
+        },
+        /** The page's clock moves `ms` on. */
+        wait: (ms: number) => {
+            now += ms
+            for (const t of timers.filter((t) => t.at <= now)) {
+                timers = timers.filter((other) => other !== t)
+                t.run()
+            }
         },
         blur
     }
@@ -218,12 +251,49 @@ describe('refocusWhenBack', () => {
     it('gives the focus back when its section comes back and the focus fell to the body', async () => {
         const s = sectionButton()
         refocusWhenBack(s.button)
+        s.wait(300)
         await s.detach()
         expect(s.events).toEqual([])
         s.attach()
         expect(s.events).toEqual(['focus'])
-        // Once: it watches no more.
+        // Once: it watches no more, not even the time limit.
         expect(s.watching()).toBe(false)
+    })
+
+    it('gives the focus back once: a later re-layout leaves it where it is', async () => {
+        // The reader scrolls the note: the reading view takes the section out and puts it back,
+        // and the focus is on the body. Show as tab must not take it: Space would press it.
+        const s = sectionButton()
+        refocusWhenBack(s.button)
+        await s.detach()
+        s.attach()
+        s.events.length = 0
+        await s.detach()
+        s.attach()
+        expect(s.events).toEqual([])
+    })
+
+    it('ends after REFOCUS_MS: a re-layout after that leaves the focus on the body', async () => {
+        const s = sectionButton()
+        refocusWhenBack(s.button)
+        s.wait(REFOCUS_MS - 1)
+        expect(s.watching()).toBe(true)
+        s.wait(1)
+        expect(s.watching()).toBe(false)
+        await s.detach()
+        s.attach()
+        expect(s.events).toEqual([])
+    })
+
+    it('ends after REFOCUS_MS also when the section is out of the page then', async () => {
+        const s = sectionButton()
+        refocusWhenBack(s.button)
+        s.wait(200)
+        await s.detach()
+        s.wait(REFOCUS_MS)
+        expect(s.watching()).toBe(false)
+        s.attach()
+        expect(s.events).toEqual([])
     })
 
     it('leaves a focus that another element took meanwhile', async () => {
@@ -233,6 +303,7 @@ describe('refocusWhenBack', () => {
         s.doc.activeElement = { name: 'other' }
         s.attach()
         expect(s.events).toEqual([])
+        expect(s.watching()).toBe(false)
     })
 
     it('ends at a move to another element, or a loss with the button on the page', async () => {
@@ -244,6 +315,7 @@ describe('refocusWhenBack', () => {
         refocusWhenBack(clicked.button)
         clicked.blur(null)
         await Promise.resolve()
+        expect(clicked.watching()).toBe(false)
         clicked.attach()
         expect(clicked.events).toEqual([])
     })

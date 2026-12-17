@@ -63,22 +63,53 @@ export function leaveFullScreen(el: HTMLElement, next: (left: boolean) => void):
 }
 
 /**
+ * How long `refocusWhenBack` watches: the popout's re-layout comes 50 ms after the resize, and
+ * gave the focus back 304 ms after Text at the latest (measured); a second is well past it.
+ */
+export const REFOCUS_MS = 1000
+
+/**
  * Gives `target` the focus back if the note takes it out of the page and puts it back. After
  * full screen the window resizes, and in a popout window Obsidian lays the reading view out
  * again 50 ms later (Obsidian 1.16.1, measured): it can take the section that holds `target` out
  * of the page and put it back a few milliseconds after, and the focus falls to the page's body.
- * Watches only the next time `target` loses the focus: a move to another element, or a loss
- * with `target` still on the page (a click on the page), ends it.
+ * Watches only the next time `target` loses the focus, and only for `REFOCUS_MS`: a move to
+ * another element, a loss with `target` still on the page (a click on the page), or the time
+ * limit ends it. Without the limit, a later re-layout (the reader scrolls a long note, and the
+ * reading view takes the section out and puts it back) would give `target` the focus long after,
+ * and the next Space would press it instead of scrolling.
  */
-export function refocusWhenBack(target: HTMLElement): void {
+export function refocusWhenBack(target: HTMLElement, ms = REFOCUS_MS): void {
     const doc = target.ownerDocument
-    const lost = (event: FocusEvent) => {
+    const win = doc.defaultView
+    let ended = false
+    let unhook: (() => void) | null = null
+    const timer = win?.setTimeout(end, ms)
+    function end(): void {
+        if (ended) return
+        ended = true
+        if (timer !== undefined) win?.clearTimeout(timer)
         target.removeEventListener('focusout', lost)
-        if (event.relatedTarget) return
+        unhook?.()
+    }
+    function lost(event: FocusEvent): void {
+        // A move to another element: the reader's.
+        if (event.relatedTarget) {
+            end()
+            return
+        }
+        target.removeEventListener('focusout', lost)
         // Once the removal is done: the focus out comes while the section is taken out.
         void Promise.resolve().then(() => {
-            if (target.isConnected) return
-            target.onNodeInserted(() => {
+            if (ended) return
+            // Still on the page: the reader clicked the page.
+            if (target.isConnected) {
+                end()
+                return
+            }
+            unhook = target.onNodeInserted(() => {
+                if (ended) return
+                end()
                 const now = doc.activeElement
                 if (!now || now === doc.body) target.focus({ preventScroll: true })
             }, true)
