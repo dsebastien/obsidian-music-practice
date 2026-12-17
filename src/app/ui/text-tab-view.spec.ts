@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'bun:test'
 import { textTabView } from './text-tab-view'
 
+/** What happened to the elements, in order: shown, hidden, focused. */
+const events: string[] = []
+
 /** An element with the Obsidian helpers the view uses (no DOM in these tests). */
 class El {
     children: El[] = []
     parent: El | null = null
     shown = true
     title = ''
+    readonly attrs: Record<string, string> = {}
     private readonly listeners: Record<string, ((event: unknown) => void)[]> = {}
 
     constructor(
@@ -58,8 +62,15 @@ class El {
         }
         return null
     }
+    setAttribute(name: string, value: string): void {
+        this.attrs[name] = value
+    }
     toggle(show: boolean): void {
         this.shown = show
+        events.push(`${show ? 'show' : 'hide'} ${this.cls}`)
+    }
+    focus(): void {
+        events.push(`focus ${this.cls}`)
     }
     addEventListener(type: string, listener: (event: unknown) => void): void {
         ;(this.listeners[type] ??= []).push(listener)
@@ -74,12 +85,14 @@ class El {
 }
 
 /** A drawn tab block in its container: the library's element, its bar, its view control. */
-function drawnBlock(views = true) {
+function drawnBlock(views = true, settings = false) {
     const container = new El('div')
     const el = container.createDiv({ cls: 'mn-tab' })
     el.createDiv({ cls: 'mn-tab-surface' })
     const bar = el.createDiv({ cls: 'mn-play mn-tab-bar' })
     bar.createEl('button', { text: 'Play' })
+    // music-notation 0.28.0: the Settings button, whose panel holds the view control.
+    if (settings) bar.createEl('button', { cls: 'mn-settings-button mn-tab-settings' })
     if (views) {
         const group = bar.createSpan({ cls: 'mn-tab-views' })
         for (const text of ['Tab', 'Score', 'Both']) group.createEl('button', { text })
@@ -152,6 +165,66 @@ describe('textTabView (#84)', () => {
         expect(shown).toEqual([true, false])
         v.remove()
         expect(container.children).toEqual([el])
+    })
+
+    it('moves the focus from Text to Show as tab before the drawing hides', () => {
+        // Text sits in the library's settings panel, inside the drawing: hidden with it, it
+        // would keep a focus that no key can reach, and the panel would stay open.
+        const { el, bar } = drawnBlock()
+        view(el)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
+        // Shown from the plugin (the text was showing before a redraw): the focus stays.
+        const again = drawnBlock()
+        const v = view(again.el)
+        events.length = 0
+        v.show(true)
+        expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
+    })
+
+    it('gives the focus to the bar after Show as tab: Settings, else Text (#165)', () => {
+        // Show as tab hides itself: the focus would fall to the page body.
+        const { el, bar } = drawnBlock(true, true)
+        view(el)
+        bar.find('mp-tab-show-text').click()
+        events.length = 0
+        el.parentElement!.find('mp-tab-show-tab').click()
+        expect(events).toEqual([
+            'show mn-tab',
+            'focus mn-settings-button mn-tab-settings',
+            'hide mp-tab-text'
+        ])
+        // A bar without Settings (drums, or an older library): Text, in the bar.
+        const drums = drawnBlock(false)
+        view(drums.el)
+        drums.bar.find('mp-tab-show-text').click()
+        events.length = 0
+        drums.el.parentElement!.find('mp-tab-show-tab').click()
+        expect(events).toEqual(['show mn-tab', 'focus mp-tab-show-text', 'hide mp-tab-text'])
+        // Shown from the plugin: the focus stays where it is.
+        const again = drawnBlock(true, true)
+        const v = view(again.el)
+        v.show(true)
+        events.length = 0
+        v.show(false)
+        expect(events).toEqual(['show mn-tab', 'hide mp-tab-text'])
+    })
+
+    it('lets the library close its settings panel on a click of Text (music-notation #201)', () => {
+        // Without it the panel closed only when the focus left it: never on a touch tap that
+        // gives no focus, nor in a window without the focus.
+        const { el, bar } = drawnBlock(true, true)
+        view(el, { edit: () => {} })
+        // The attribute on the Text button itself, by the name music-notation reads.
+        expect(bar.find('mp-tab-show-text').attrs).toEqual({ 'data-mn-close-settings': '' })
+        // Only Text: the other buttons stay outside the panel.
+        expect(bar.find('mp-tab-edit').attrs).toEqual({})
+        expect(el.parentElement!.find('mp-tab-show-tab').attrs).toEqual({})
+        // The focus still moves to Show as tab (the library chooses no place for it).
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
     })
 
     it("shows the text with no way back when alphaTab couldn't draw it", () => {

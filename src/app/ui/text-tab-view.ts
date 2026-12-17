@@ -6,6 +6,14 @@
  */
 import { t } from '../i18n/i18n'
 
+/**
+ * The attribute that makes the library close its settings panel on a click of a button the app
+ * put in it, before the button's own handler (music-notation 0.28.1, #201: `CLOSE_SETTINGS`,
+ * not exported). It closes also on a touch tap that gives no focus and in a window without the
+ * focus, where the panel's focusout close never runs.
+ */
+export const CLOSE_SETTINGS = 'data-mn-close-settings'
+
 export interface TextTabViewOptions {
     /** The block's text, as written. */
     text: string
@@ -52,21 +60,46 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
         .createEl('code', { cls: `language-${options.language}`, text: options.text })
     const actions = panel.createDiv({ cls: 'mp-tab-actions' })
     let showingText = false
-    const show = (text: boolean) => {
+    let showTab: HTMLElement | null = null
+    let showText: HTMLElement | null = null
+    const bar = options.drawn ? el.querySelector<HTMLElement>('.mn-tab-bar') : null
+    /**
+     * `focus`: from a click on **Text** or **Show as tab**, which hide themselves. The focus goes
+     * to a control that shows before the one that had it hides: a hidden button would keep it out
+     * of reach of the keys (the library closes its settings panel on a click of **Text**, but
+     * chooses no new place for the focus).
+     * **Text** gives it to **Show as tab**; **Show as tab** to the bar's Settings button (#165),
+     * else to **Text** (a bar without Settings: drums).
+     */
+    const show = (text: boolean, focus = false) => {
         showingText = text
-        panel.toggle(text)
-        el.toggle(!text)
+        if (text) panel.toggle(true)
+        else el.toggle(true)
+        if (focus) {
+            const target = text
+                ? showTab
+                : (bar?.querySelector<HTMLElement>('.mn-settings-button') ?? showText)
+            target?.focus({ preventScroll: true })
+        }
+        if (text) el.toggle(false)
+        else panel.toggle(false)
         options.onShow?.(text)
     }
-    if (options.drawn) button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () => show(false))
+    if (options.drawn)
+        showTab = button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () =>
+            show(false, true)
+        )
     const edit = options.edit
     if (edit) button(actions, 'mp-tab-convert', t('texttab.editAlphaTex'), edit)
 
-    const bar = options.drawn ? el.querySelector<HTMLElement>('.mn-tab-bar') : null
     if (bar) {
-        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true))
+        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true, true))
+        showText = text
         text.title = t('texttab.textTitle')
-        // With the views (Tab, Score, Both, Text), before Keep this view: they wrap together.
+        // The library closes its panel first; the handler then moves the focus to Show as tab.
+        text.setAttribute(CLOSE_SETTINGS, '')
+        // With the views (Tab, Score, Both, Text), before Keep this view: in the settings panel
+        // since music-notation 0.28.0.
         const views = bar.querySelector('.mn-tab-views')
         views?.insertBefore(text, views.querySelector('.mn-tab-keep'))
         bar.createSpan({ cls: 'mp-tab-guessed', text: t('texttab.guessed') })

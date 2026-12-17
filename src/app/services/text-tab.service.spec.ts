@@ -13,12 +13,11 @@ import {
     fileText,
     findBlock,
     replaceBody,
-    undoConversion,
-    withStaves
+    undoConversion
 } from './text-tab.service'
 import type { NoteText } from './text-tab.service'
 import { parseTabSource } from '@dsebastien/music-notation/tab'
-import { isTextTab } from './notation.service'
+import { isTextTab, withStaves } from './notation.service'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T

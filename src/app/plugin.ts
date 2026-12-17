@@ -734,6 +734,8 @@ export class MusicPracticePlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.playAlong.sync())
         // A note closed: its players go (Obsidian may keep a closed note's blocks loaded).
         this.registerEvent(this.app.workspace.on('layout-change', () => this.playAlong.prune()))
+        // Another theme (or a CSS snippet): tabs drawn in the old colors take the new ones (#165).
+        this.registerEvent(this.app.workspace.on('css-change', () => this.notation.recolorTabs()))
         // A popout window closed: free the alphaTab it loaded and its hidden player.
         this.registerEvent(
             this.app.workspace.on('window-close', (_workspaceWindow, win) => {

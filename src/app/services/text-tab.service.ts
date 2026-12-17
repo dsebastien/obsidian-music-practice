@@ -2,7 +2,7 @@ import { t } from '../i18n/i18n'
 import { MarkdownView, Notice, TFile } from 'obsidian'
 import type { App, Editor, MarkdownSectionInformation } from 'obsidian'
 import { openingFence } from '../domain/block-placement'
-import { TAB_LANGUAGES, splitSettings, textTabOf } from './notation.service'
+import { TAB_LANGUAGES, splitSettings, textTabOf, withStaves } from './notation.service'
 import type { ConvertRequest, TabLanguage } from './notation.service'
 import type { Staves } from '@dsebastien/music-notation/tab'
 
@@ -212,19 +212,6 @@ export function convertedTab(source: string): string | null {
                   .join('\n')}`
             : `/* Converted from this text tab:\n${original}\n*/`
     return [...settings, `${tex}\n\n${comment}`].join('\n')
-}
-
-/**
- * A tab block's text with `staves: <view>` (Keep this view, #83): its `staves:` line changed in
- * place, else a new first line. The rest stays as written.
- */
-export function withStaves(source: string, staves: Staves): string {
-    const { settings } = splitSettings(source)
-    const at = settings.findIndex((line) => /^\s*staves\s*:/i.test(line))
-    if (at < 0) return `staves: ${staves}\n${source}`
-    const lines = source.split('\n')
-    lines[at] = `staves: ${staves}`
-    return lines.join('\n')
 }
 
 export const isTabLanguage = (language: string): language is TabLanguage =>
