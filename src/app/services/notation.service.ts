@@ -22,6 +22,7 @@ import type { AlphaTabRuntime, AlphaTabWindow } from './alphatab.service'
 import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
+import { dropTab } from './tab-drop'
 import type { TextTabView } from '../ui/text-tab-view'
 
 /** Tabs and scores, drawn by alphaTab through the library's tab entry (#15). */
@@ -204,6 +205,8 @@ export function showSource(el: HTMLElement, source: string, line: number | null)
  */
 class TabChild extends MarkdownRenderChild {
     private result: TabResult | null = null
+    /** Whether `result` is drawn (its alphaTab worker has loaded). */
+    private drawn = false
     private loading: HTMLElement | null = null
     private gone = false
     /** Bumped at each draw, so a draw that finishes late after a newer one does nothing. */
@@ -264,8 +267,7 @@ class TabChild extends MarkdownRenderChild {
     private draw(): void {
         if (this.gone) return
         const generation = ++this.generation
-        this.result?.destroy()
-        this.result = null
+        this.dropResult()
         this.loading?.remove()
         this.clearText()
         const win = (this.containerEl.ownerDocument.defaultView ?? window) as AlphaTabWindow
@@ -300,6 +302,7 @@ class TabChild extends MarkdownRenderChild {
                 const result = this.result
                 void result.ready.then(({ ok, line }) => {
                     if (this.gone || result !== this.result) return
+                    this.drawn = ok
                     if (ok) this.host.decorate?.(result, this.sourcePath)
                     // A text tab alphaTab can't draw shows as code, as before (#84).
                     if (this.textTab) this.showText(result.el, ok, result.api)
@@ -334,11 +337,17 @@ class TabChild extends MarkdownRenderChild {
     /** Stops and frees the score (the plugin unloads, or Obsidian dropped the block). */
     free(): void {
         this.gone = true
-        this.result?.destroy()
-        this.result = null
+        this.dropResult()
         this.loading?.remove()
         this.loading = null
         this.clearText()
+    }
+
+    /** Frees the drawing, without stopping a worker that still loads alphaTab (#165). */
+    private dropResult(): void {
+        if (this.result) dropTab(this.result, this.drawn)
+        this.result = null
+        this.drawn = false
     }
 }
 

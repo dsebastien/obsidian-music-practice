@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { AlphaTabRuntime, versionOf } from './alphatab.service'
 import { ALPHATAB_VERSION } from '@dsebastien/music-notation/tab'
+import { WORKER_LOAD_MS } from './tab-drop'
 import pkg from '../../../package.json'
 import type { AlphaTabWindow, RuntimeDeps } from './alphatab.service'
 import type { AlphaTabModule } from '@dsebastien/music-notation/tab'
@@ -56,9 +57,10 @@ function fakeWindow(loads: AlphaTabModule | undefined) {
     return { win, revoked, tags }
 }
 
-/** Runtime dependencies that record the soundfont players made and destroyed. */
+/** Runtime dependencies that record the soundfont players made and destroyed, and hold timers. */
 function fakeDeps() {
     const played: string[] = []
+    const later: { run: () => void; ms: number }[] = []
     let destroyed = 0
     const recorder = (name: string): NotePlayer => ({
         play: (events: NoteEvent[]) => {
@@ -76,9 +78,10 @@ function fakeDeps() {
                 destroyed++
             }
         }),
-        fallback: () => recorder('light')
+        fallback: () => recorder('light'),
+        later: (run, ms) => later.push({ run, ms })
     }
-    return { deps, played, destroyed: () => destroyed }
+    return { deps, played, later, destroyed: () => destroyed }
 }
 
 /** Lets queued microtasks (script loads, promise chains) run. */
@@ -173,10 +176,29 @@ describe('AlphaTabRuntime', () => {
         await flush()
         runtime.release(win)
         expect(fake.destroyed()).toBe(1)
-        expect(revoked).toEqual(['blob:1'])
         expect(tags[0]!.removed).toBe(true)
         expect(win.alphaTab).toBeUndefined()
         expect(runtime.loadedWindows()).toEqual([])
+        // The blob URL goes once the workers started just before had time to load it (#165).
+        expect(revoked).toEqual([])
+        expect(fake.later.map((step) => step.ms)).toEqual([WORKER_LOAD_MS])
+        fake.later[0]!.run()
+        expect(revoked).toEqual(['blob:1'])
+    })
+
+    it('gives a plugin turned off and on again a new blob URL, and frees the old one (#165)', async () => {
+        const fake = fakeDeps()
+        const { win, revoked } = fakeWindow(moduleOf(ALPHATAB_VERSION))
+        const before = new AlphaTabRuntime(fake.deps)
+        await before.module(win)
+        expect(before.assets(win).scriptFile).toBe('blob:1')
+        before.unload()
+        const after = new AlphaTabRuntime(fake.deps)
+        await after.module(win)
+        expect(after.assets(win).scriptFile).toBe('blob:2')
+        for (const step of fake.later) step.run()
+        expect(revoked).toEqual(['blob:1'])
+        expect(after.assets(win).scriptFile).toBe('blob:2')
     })
 
     it("plays the sound pack's files through their own player, next to the built-in one (#100)", async () => {

@@ -10,6 +10,8 @@ import {
 import type { AlphaTabModule, SoundfontPlayer, TabAssets } from '@dsebastien/music-notation/tab'
 import { lightPlayer } from '@dsebastien/music-notation'
 import type { InstrumentSource, NotePlayer } from '@dsebastien/music-notation'
+import { WORKER_LOAD_MS, later } from './tab-drop'
+import type { Later } from './tab-drop'
 
 export type AlphaTabWindow = Window & { alphaTab?: AlphaTabModule }
 
@@ -51,6 +53,8 @@ export interface RuntimeDeps {
     soundfont: string
     makePlayer: typeof createSoundfontPlayer
     fallback: (win: Window) => NotePlayer
+    /** Runs a step later (the blob URL's revoke, #165). */
+    later: Later
 }
 
 const DEFAULT_DEPS: RuntimeDeps = {
@@ -58,7 +62,8 @@ const DEFAULT_DEPS: RuntimeDeps = {
     font,
     soundfont,
     makePlayer: createSoundfontPlayer,
-    fallback: (win) => lightPlayer(win)
+    fallback: (win) => lightPlayer(win),
+    later
 }
 
 /**
@@ -262,7 +267,11 @@ export class AlphaTabRuntime {
         return player
     }
 
-    /** Frees what this window holds: the hidden player, the blob URL, the alphaTab it loaded. */
+    /**
+     * Frees what this window holds: the hidden player, the blob URL, the alphaTab it loaded. The
+     * URL goes last, once the workers that tabs started just before may have loaded it (#165):
+     * revoked during that load, it makes each of them log an error.
+     */
     release(win: AlphaTabWindow): void {
         this.released.add(win)
         const state = this.windows.get(win)
@@ -277,7 +286,12 @@ export class AlphaTabRuntime {
             }
         }
         for (const held of Object.values(state.soundfonts ?? {})) attempt(() => held.destroy())
-        if (state.url) attempt(() => webOf(win).URL.revokeObjectURL(state.url!))
+        const url = state.url
+        if (url)
+            this.deps.later(
+                () => attempt(() => webOf(win).URL.revokeObjectURL(url)),
+                WORKER_LOAD_MS
+            )
         if (state.tag) attempt(() => state.tag!.remove())
         // Only the alphaTab our script set, so another plugin's stays and a new version of this
         // plugin loads its own.
