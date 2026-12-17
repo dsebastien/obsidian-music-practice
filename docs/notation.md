@@ -357,7 +357,7 @@ staves: both
 ```
 ````
 
-![A two-bar guitar part shown as Both, notation over tablature, with the player bar under it and Both lit next to Tab and Score](images/tab.png)
+![A two-bar guitar part shown as Both, notation over tablature, with the player bar under it: Play, Stop, Loop, Metronome, the tempo, the time, Settings, Full screen and Export](images/tab.png)
 
 - `staves: tab | score | both` goes on the first line. By default, `tab` blocks show tablature and `score` blocks show notation.
 - **Settings** on the player bar has the view: **Tab**, **Score** and **Both**. The view you see is selected. Select another one to see the music that way: the note doesn't change. To keep it, select **Keep this view**: it writes the `staves:` line at the top of the block (Ctrl+Z, or Cmd+Z, undoes it in editing view). The block is drawn again, and the focus goes to its **Settings** button. Drums and piano have no tablature, so their blocks have no view.
@@ -376,10 +376,10 @@ staves: both
 
 ### Plain-text tabs
 
-![A plain-text tab drawn as tablature, with Tab lit in the player bar, then Text, "Rhythm guessed from the tab" and Edit as alphaTex](images/notation-text-tab.png)
+![A plain-text tab drawn as tablature, with the player bar under it: Play, Stop, Loop, Metronome, the tempo, the time, Settings, Full screen, Export, "Rhythm guessed from the tab" and Edit as alphaTex](images/notation-text-tab.png)
 
 - A ` ```tab ` or ` ```score ` block that holds a plain-text tab (`e|---0---|` lines) shows as tablature, and you can play it. Your note doesn't change: the tab is read again each time the block shows. It shows tablature unless you write a `staves:` line, and keeps its `staves:` and `tracks:` lines. Text tabs have no exact rhythm, so the rhythm comes from the spacing, and the player bar says **Rhythm guessed from the tab**.
-- **Text**, next to the views in the Settings panel, shows the block as you wrote it: the panel closes and the focus goes to **Show as tab**, under the text, which goes back.
+- **Text** shows the block as you wrote it, with **Show as tab** under the text to go back. It's next to the views in the Settings panel, which closes when you select it; a drum tab has no views, so there **Text** stays on the player bar. The focus goes to **Show as tab**.
 - To correct the rhythm or the techniques, select **Edit as alphaTex** (in the player bar, or under the text), or put the cursor in the block and run **Edit this text tab as alphaTex**. The block becomes alphaTex, and your original text tab is kept in a comment at its end. Settings lines at the top (`staves:`, `tracks:`, `file:`, `engine:`, `layout:`, `names:`) stay as they are, and a block in a list or callout stays in it. To go back, select **Undo** in the notice, or press Ctrl+Z (Cmd+Z) in editing view. On canvas cards, the block shows as tablature, but there is no **Edit as alphaTex** and no **Keep this view**.
 - The converter reads string tabs (`e|---0---|`), drum tabs (`HH|x-x-x-x-|`, read as a drum track), strings numbered `1|` to `6|`, and a single named line (`A|--0--3--|`) or a few. A text tab it can't read shows as code. A blank stave, with no note on it, stays text too: it's a template you fill in by hand.
 
