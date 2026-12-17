@@ -1,8 +1,39 @@
 import { describe, expect, it } from 'bun:test'
 import { textTabView } from './text-tab-view'
 
-/** What happened to the elements, in order: shown, hidden, focused. */
+/** What happened to the elements, in order: shown, hidden, focused, full screen left. */
 const events: string[] = []
+
+/**
+ * The page the blocks are in, with the browser's full screen: `fullscreenElement` is set by a
+ * test; `exitFullscreen` clears it and fires `fullscreenchange` when the test says (`settle`).
+ */
+const page = {
+    fullscreenElement: null as El | null,
+    listeners: [] as (() => void)[],
+    exiting: null as (() => void) | null,
+    addEventListener(_type: 'fullscreenchange', listener: () => void): void {
+        this.listeners.push(listener)
+    },
+    removeEventListener(_type: 'fullscreenchange', listener: () => void): void {
+        this.listeners = this.listeners.filter((l) => l !== listener)
+    },
+    exitFullscreen(): Promise<void> {
+        events.push('exit full screen')
+        return new Promise((resolve) => {
+            this.exiting = () => {
+                this.fullscreenElement = null
+                for (const listener of [...this.listeners]) listener()
+                resolve()
+            }
+        })
+    },
+    /** The browser has left full screen. */
+    settle(): void {
+        this.exiting?.()
+        this.exiting = null
+    }
+}
 
 /** An element with the Obsidian helpers the view uses (no DOM in these tests). */
 class El {
@@ -12,12 +43,20 @@ class El {
     title = ''
     readonly attrs: Record<string, string> = {}
     private readonly listeners: Record<string, ((event: unknown) => void)[]> = {}
+    /** Its classes, which the library changes (`mn-fullscreen`). */
+    readonly classes: Set<string>
 
     constructor(
         readonly tag: string,
         readonly cls = '',
         readonly text = ''
-    ) {}
+    ) {
+        this.classes = new Set(cls.split(' ').filter(Boolean))
+    }
+
+    get classList(): { contains: (cls: string) => boolean } {
+        return { contains: (cls) => this.classes.has(cls) }
+    }
 
     private add(el: El): El {
         el.parent = this
@@ -35,6 +74,12 @@ class El {
     }
     get parentElement(): El | null {
         return this.parent
+    }
+    get ownerDocument(): typeof page {
+        return page
+    }
+    contains(other: El): boolean {
+        return other === this || this.children.some((child) => child.contains(other))
     }
     remove(): void {
         if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this)
@@ -56,7 +101,7 @@ class El {
     }
     querySelector(selector: string): El | null {
         for (const child of this.children) {
-            if (child.cls.split(' ').includes(selector.slice(1))) return child
+            if (child.classes.has(selector.slice(1))) return child
             const found = child.querySelector(selector)
             if (found) return found
         }
@@ -181,6 +226,124 @@ describe('textTabView (#84)', () => {
         events.length = 0
         v.show(true)
         expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
+    })
+
+    it('leaves the browser full screen before Text hides the drawing', async () => {
+        // The drawing hidden while it is the full screen element kept the window in full
+        // screen, with Show as tab out of reach of clicks and keys, until Escape.
+        const { el, bar } = drawnBlock(true, true)
+        const shown: boolean[] = []
+        const v = view(el, { onShow: (text) => shown.push(text) })
+        page.fullscreenElement = el
+        // The library's own handler, on the page before the click: puts the block back.
+        const library = () => events.push('library leaves full screen')
+        page.addEventListener('fullscreenchange', library)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        // Nothing hides while the browser leaves full screen.
+        expect(events).toEqual(['exit full screen'])
+        expect([el.shown, v.showingText, shown]).toEqual([true, false, []])
+        page.settle()
+        await Promise.resolve()
+        expect(events).toEqual([
+            'exit full screen',
+            'library leaves full screen',
+            'show mp-tab-text',
+            'focus mp-tab-show-tab',
+            'hide mn-tab'
+        ])
+        expect([el.shown, v.showingText, shown]).toEqual([false, true, [true]])
+        // Done once: its listener is gone.
+        expect(page.listeners).toEqual([library])
+        page.removeEventListener('fullscreenchange', library)
+    })
+
+    it('leaves alone a full screen that is not the drawing (another block)', () => {
+        const { el, bar } = drawnBlock()
+        view(el)
+        page.fullscreenElement = drawnBlock().el
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
+        page.fullscreenElement = null
+    })
+
+    /**
+     * Puts the block in the library's full screen (music-notation 0.28.1, `fullScreenControl`):
+     * the class `mn-fullscreen`, and its Full screen button in the bar, whose click runs
+     * `leave()`: the class goes, the focus goes to the button, and in the browser's mode
+     * (`browser`) it asks the page to leave that full screen.
+     */
+    const inLibraryFullScreen = (el: El, bar: El, browser: boolean) => {
+        el.classes.add('mn-fullscreen')
+        const full = bar.createEl('button', { cls: 'mn-tab-full mn-play-full' })
+        full.addEventListener('click', () => {
+            if (!el.classes.delete('mn-fullscreen')) return
+            events.push('library leaves full screen')
+            full.focus()
+            if (browser && page.fullscreenElement === el) void page.exitFullscreen()
+        })
+        if (browser) page.fullscreenElement = el
+    }
+
+    it("ends the library's covering full screen through its button before Text (an iPhone)", () => {
+        // Hidden while the library still covered the window, the block kept its placeholder
+        // above the text, Space played it, and Show as tab brought it back covering the window.
+        const { el, bar } = drawnBlock(true, true)
+        const shown: boolean[] = []
+        const v = view(el, { onShow: (text) => shown.push(text) })
+        inLibraryFullScreen(el, bar, false)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        // At once: nothing to wait for.
+        expect(events).toEqual([
+            'library leaves full screen',
+            'focus mn-tab-full mn-play-full',
+            'show mp-tab-text',
+            'focus mp-tab-show-tab',
+            'hide mn-tab'
+        ])
+        expect([el.classList.contains('mn-fullscreen'), v.showingText, shown]).toEqual([
+            false,
+            true,
+            [true]
+        ])
+        expect(page.listeners).toEqual([])
+        // Show as tab brings back a block in the note.
+        events.length = 0
+        el.parentElement!.find('mp-tab-show-tab').click()
+        expect(el.classList.contains('mn-fullscreen')).toBe(false)
+        expect(events).toEqual([
+            'show mn-tab',
+            'focus mn-settings-button mn-tab-settings',
+            'hide mp-tab-text'
+        ])
+    })
+
+    it("ends the browser's full screen through the library's button, then shows the text", () => {
+        const { el, bar } = drawnBlock(true, true)
+        const v = view(el)
+        inLibraryFullScreen(el, bar, true)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual([
+            'library leaves full screen',
+            'focus mn-tab-full mn-play-full',
+            'exit full screen'
+        ])
+        expect(v.showingText).toBe(false)
+        page.settle()
+        expect(events.slice(3)).toEqual([
+            'show mp-tab-text',
+            'focus mp-tab-show-tab',
+            'hide mn-tab'
+        ])
+        expect([
+            el.classList.contains('mn-fullscreen'),
+            page.fullscreenElement,
+            v.showingText
+        ]).toEqual([false, null, true])
+        expect(page.listeners).toEqual([])
     })
 
     it('gives the focus to the bar after Show as tab: Settings, else Text (#165)', () => {

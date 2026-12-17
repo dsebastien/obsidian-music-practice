@@ -22,9 +22,11 @@ export function voicingCell(
         }
     })
     cell.addEventListener('click', (event) => {
-        // instanceOf: the modal may be in a popout window, with its own Element.
-        const target = event.target as Node | null
-        if (target?.instanceOf(Element) && target.closest('.mn-play')) return
+        // No constructor check: the modal may be in a popout window, with its own Element, and
+        // Obsidian before 1.16 (minAppVersion is lower) has no cross-window `instanceof`.
+        const target = event.targetNode
+        const plays = Array.from(cell.querySelectorAll('.mn-play'))
+        if (target && plays.some((play) => play.contains(target))) return
         onSelect(cell)
     })
     cell.addEventListener('keydown', (event) => {
