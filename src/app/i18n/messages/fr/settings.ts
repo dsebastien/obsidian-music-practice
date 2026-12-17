@@ -291,6 +291,22 @@ export const settingsFr: Translation<typeof settingsEn> = {
     'settings.item.flash.name': 'Flash à chaque temps',
     'settings.item.flash.desc':
         'Une lumière qui clignote à chaque temps, le premier temps dans une autre couleur : pour les salles bruyantes.',
+    'settings.item.clickSound.name': 'Son',
+    'settings.item.clickSound.desc':
+        "Le clic du métronome, des décomptes des lecteurs et de l'exercice de changements d'accords, et de la boucle d'accompagnement (avec le bip, la boucle garde son propre clic). Un nouveau choix joue deux mesures.",
+    'settings.item.accentVolume.name': "Volume de l'accent",
+    'settings.item.accentVolume.desc':
+        'De 0 à 1, une part du volume (1 par défaut). Les temps jouent à 0,7.',
+    'settings.item.subVolume.name': 'Volume des subdivisions',
+    'settings.item.subVolume.desc':
+        'De 0 à 1, une part du volume (0,35 par défaut). Les temps jouent à 0,7.',
+    'settings.item.silentBars.name': 'Mesures muettes',
+    'settings.item.silentBars.desc':
+        'Le métronome joue quelques mesures, puis se tait pendant quelques mesures : quand il revient, vous entendez si vous avez gardé le tempo.',
+    'settings.item.playBars.name': 'Mesures jouées',
+    'settings.item.playBars.desc': 'Avec les mesures muettes : mesures avec clic, de 1 à 16.',
+    'settings.item.muteBars.name': 'Mesures de silence',
+    'settings.item.muteBars.desc': 'Avec les mesures muettes : mesures sans clic, de 1 à 16.',
     'settings.item.drillSeconds.name': "Durée de l'exercice de changements d'accords",
     'settings.item.drillSeconds.desc':
         "Secondes, de 10 à 600 (une minute est l'exercice classique).",

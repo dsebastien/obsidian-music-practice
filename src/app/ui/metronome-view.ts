@@ -1,8 +1,15 @@
 import { Modal } from 'obsidian'
 import type { App } from 'obsidian'
 import {
+    accentsFor,
     bpmFromTaps,
+    CLICK_SOUNDS,
+    clickSoundName,
+    isClickSound,
     MAX_COUNT_IN_BARS,
+    MAX_GAP_BARS,
+    nextMark,
+    withMark,
     type MetronomeSettings,
     type Subdivision
 } from '../domain/metronome'
@@ -54,7 +61,27 @@ export function renderMetronome(
     nudge(1, '+1')
     nudge(5, '+5')
 
-    const beats = el.createDiv({ cls: 'mp-metronome-beats', attr: { 'aria-hidden': 'true' } })
+    // The beats: each one a button that changes its mark, accent → normal → silent (#161).
+    const beats = el.createDiv({
+        cls: 'mp-metronome-beats',
+        attr: { 'role': 'group', 'aria-label': t('metronome.accents') }
+    })
+    const markBeat = (index: number) => {
+        const beatsPerBar = metronome.meterNow().beatsPerBar
+        const accents = deps.settings().accents
+        const mark = nextMark(accentsFor(accents, beatsPerBar)[index] ?? 'beat')
+        void deps.saveSettings({ accents: withMark(accents, beatsPerBar, index, mark) })
+    }
+    // Left and right move between the beats, as in a toolbar.
+    beats.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+        const dots = Array.from(beats.querySelectorAll('button'))
+        const at = dots.findIndex((d) => d === el.ownerDocument.activeElement)
+        if (at < 0) return
+        const next = dots[(at + (event.key === 'ArrowRight' ? 1 : dots.length - 1)) % dots.length]
+        next?.focus()
+        event.preventDefault()
+    })
     // A light for noisy rooms: it flashes on each beat, beat one in the accent color (#77).
     const flash = el.createDiv({ cls: 'mp-metronome-flash', attr: { 'aria-hidden': 'true' } })
     const status = el.createDiv({ cls: 'mp-metronome-status mp-muted' })
@@ -71,6 +98,14 @@ export function renderMetronome(
     })
 
     const options = el.createDiv({ cls: 'mp-form-row' })
+    // The sound: a new one plays two bars (the plugin's settings change does it, #161).
+    const soundField = options.createEl('label', { cls: 'mp-field', text: t('metronome.sound') })
+    const soundSelect = soundField.createEl('select', { cls: 'dropdown mp-metronome-sound' })
+    for (const sound of CLICK_SOUNDS)
+        soundSelect.createEl('option', { text: clickSoundName(sound), value: sound })
+    soundSelect.addEventListener('change', () => {
+        if (isClickSound(soundSelect.value)) void deps.saveSettings({ sound: soundSelect.value })
+    })
     const beatsField = options.createEl('label', {
         cls: 'mp-field',
         text: t('metronome.beatsPerBar')
@@ -118,6 +153,30 @@ export function renderMetronome(
         () => void deps.saveSettings({ volume: Number(volume.value) })
     )
 
+    // Silent bars (#161): N bars of clicks, then M of silence.
+    const gap = el.createDiv({ cls: 'mp-form-row mp-metronome-gap' })
+    const gapLabel = gap.createEl('label', { cls: 'mp-check' })
+    const gapBox = gapLabel.createEl('input', { type: 'checkbox' })
+    gapLabel.appendText(` ${t('metronome.silentBars')}`)
+    gapBox.addEventListener('change', () => void deps.saveSettings({ silentBars: gapBox.checked }))
+    const barsInput = (text: string, key: 'playBars' | 'muteBars'): HTMLInputElement => {
+        const field = gap.createEl('label', { cls: 'mp-field', text })
+        const input = field.createEl('input', {
+            type: 'number',
+            cls: 'mp-metronome-bars',
+            attr: { min: '1', max: String(MAX_GAP_BARS), step: '1' }
+        })
+        input.addEventListener('change', () => {
+            const n = Number(input.value)
+            if (Number.isInteger(n) && n >= 1 && n <= MAX_GAP_BARS)
+                void deps.saveSettings({ [key]: n })
+            else input.value = String(deps.settings()[key])
+        })
+        return input
+    }
+    const playInput = barsInput(t('metronome.playBars'), 'playBars')
+    const muteInput = barsInput(t('metronome.muteBars'), 'muteBars')
+
     const trainerEl = el.createDiv({ cls: 'mp-metronome-trainer' })
     const trainerLabel = trainerEl.createEl('label', { cls: 'mp-check' })
     const trainerBox = trainerLabel.createEl('input', { type: 'checkbox' })
@@ -138,20 +197,41 @@ export function renderMetronome(
     let lastPulse = -1
     let flashOff: number | null = null
     const win = el.ownerDocument.defaultView ?? window
-    const showBeat = () => {
-        const s = metronome.state
+    /** The beat buttons: one per beat, each with its mark (class, name and state). */
+    const showMarks = () => {
         const { beatsPerBar } = metronome.meterNow()
         if (beats.childElementCount !== beatsPerBar) {
             beats.empty()
-            for (let n = 0; n < beatsPerBar; n++) beats.createSpan({ cls: 'mp-metronome-dot' })
+            for (let n = 0; n < beatsPerBar; n++) {
+                const dot = beats.createEl('button', {
+                    cls: 'mp-metronome-dot',
+                    attr: { type: 'button' }
+                })
+                dot.addEventListener('click', () => markBeat(n))
+            }
         }
+        const pattern = accentsFor(deps.settings().accents, beatsPerBar)
+        Array.from(beats.children).forEach((dot: Element, n) => {
+            const mark = pattern[n] ?? 'beat'
+            dot.classList.toggle('is-mark-accent', mark === 'accent')
+            dot.classList.toggle('is-mark-silent', mark === 'silent')
+            const label = t(`metronome.beat.${mark}`, { beat: n + 1 })
+            dot.setAttribute('aria-label', label)
+            dot.setAttribute('title', label)
+        })
+    }
+    const showBeat = () => {
+        const s = metronome.state
+        if (beats.childElementCount !== metronome.meterNow().beatsPerBar) showMarks()
         beats.toggleClass('is-count-in', s.running && s.countIn)
+        beats.toggleClass('is-silent-bar', s.running && s.silent)
         Array.from(beats.children).forEach((dot: Element, n) => {
             const on = s.running && n === s.beat
             dot.classList.toggle('is-accent', on && n === 0)
             dot.classList.toggle('is-on', on && n !== 0)
         })
-        if (deps.settings().flash && s.running && s.pulse !== lastPulse) {
+        // No flash in a silent bar: the exercise is to keep the time alone (#161).
+        if (deps.settings().flash && s.running && !s.silent && s.pulse !== lastPulse) {
             flash.toggleClass('is-accent', s.beat === 0 && !s.countIn)
             flash.toggleClass('is-count-in', s.countIn)
             flash.addClass('is-on')
@@ -181,12 +261,21 @@ export function renderMetronome(
         flashBox.checked = settings.flash
         flash.toggle(settings.flash)
         if (focused !== volume) volume.value = String(settings.volume)
+        if (focused !== soundSelect) soundSelect.value = settings.sound
+        gapBox.checked = settings.silentBars
+        if (focused !== playInput) playInput.value = String(settings.playBars)
+        if (focused !== muteInput) muteInput.value = String(settings.muteBars)
+        playInput.disabled = !settings.silentBars
+        muteInput.disabled = !settings.silentBars
+        showMarks()
         status.setText(
             s.running && s.countIn
                 ? t('metronome.status.countIn')
-                : s.meter
-                  ? t('metronome.status.fromNote', { label: s.meter.label })
-                  : ''
+                : s.running && s.silent
+                  ? t('metronome.status.silent')
+                  : s.meter
+                    ? t('metronome.status.fromNote', { label: s.meter.label })
+                    : ''
         )
         status.toggle(status.getText() !== '')
         showBeat()
@@ -214,7 +303,16 @@ export function renderMetronome(
     }
     // Everything but the beat: when it changes, the controls are set again.
     const key = (s: typeof metronome.state) =>
-        JSON.stringify([s.running, s.countIn, s.bpm, s.trainer, s.item, s.meter, deps.settings()])
+        JSON.stringify([
+            s.running,
+            s.countIn,
+            s.silent,
+            s.bpm,
+            s.trainer,
+            s.item,
+            s.meter,
+            deps.settings()
+        ])
     let lastControls = ''
     const unsubscribe = metronome.subscribe(update)
     update()

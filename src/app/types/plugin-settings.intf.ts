@@ -22,7 +22,13 @@ import {
 } from '../domain/playback'
 import type { PlaybackSettings } from '../domain/playback'
 import { isUndoRecord } from '../domain/undo'
-import { createDefaultMetronomeSettings, MAX_COUNT_IN_BARS } from '../domain/metronome'
+import {
+    accentsFrom,
+    createDefaultMetronomeSettings,
+    isClickSound,
+    MAX_COUNT_IN_BARS,
+    MAX_GAP_BARS
+} from '../domain/metronome'
 import { panelItemsFrom } from '../domain/panel'
 import type { PanelItem } from '../domain/panel'
 import type { MetronomeSettings } from '../domain/metronome'
@@ -214,6 +220,19 @@ export function settingsFrom(loaded: unknown): PluginSettings {
     if (!Number.isInteger(m.countInBars) || m.countInBars < 0 || m.countInBars > MAX_COUNT_IN_BARS)
         m.countInBars = d.countInBars
     if (typeof m.flash !== 'boolean') m.flash = d.flash
+    // The sounds, accent patterns and silent bars (#161): a data.json from before them, or a
+    // value out of range, gets the defaults (the beep, the usual accents, no silent bars).
+    if (!isClickSound(m.sound)) m.sound = d.sound
+    if (m.accentVolume < 0 || m.accentVolume > 1) m.accentVolume = d.accentVolume
+    if (m.subVolume < 0 || m.subVolume > 1) m.subVolume = d.subVolume
+    // A record doesn't survive the overlay: the patterns are read on their own.
+    const loadedMetronome = isRecord(loaded) ? loaded['metronome'] : undefined
+    m.accents = accentsFrom(isRecord(loadedMetronome) ? loadedMetronome['accents'] : undefined)
+    if (typeof m.silentBars !== 'boolean') m.silentBars = d.silentBars
+    if (!Number.isInteger(m.playBars) || m.playBars < 1 || m.playBars > MAX_GAP_BARS)
+        m.playBars = d.playBars
+    if (!Number.isInteger(m.muteBars) || m.muteBars < 1 || m.muteBars > MAX_GAP_BARS)
+        m.muteBars = d.muteBars
     if (
         !Number.isInteger(settings.drillSeconds) ||
         settings.drillSeconds < 10 ||

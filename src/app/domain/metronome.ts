@@ -1,5 +1,5 @@
 /** Metronome timing and the speed trainer, without audio (#39). */
-import { tn } from '../i18n/i18n'
+import { t, tn } from '../i18n/i18n'
 
 export const MIN_BPM = 20
 export const MAX_BPM = 300
@@ -13,6 +13,35 @@ export type TickKind = 'accent' | 'beat' | 'sub' | 'count'
 /** Count-in bars: none to 4 (#77). */
 export const MAX_COUNT_IN_BARS = 4
 
+/** The click's sounds (#161), all made by synthesis; `beep` is the sound of the first versions. */
+export const CLICK_SOUNDS = [
+    'beep',
+    'woodBlock',
+    'rimClick',
+    'cowbell',
+    'hiHat',
+    'softTick',
+    'lowDrum'
+] as const
+export type ClickSound = (typeof CLICK_SOUNDS)[number]
+
+export const isClickSound = (value: unknown): value is ClickSound =>
+    typeof value === 'string' && (CLICK_SOUNDS as readonly string[]).includes(value)
+
+/** A sound's name in the user's language (the stored value stays English). */
+export const clickSoundName = (sound: ClickSound): string => t(`metronome.sound.${sound}`)
+
+/** What a beat of the accent pattern plays (#161): an accent, a normal beat, or nothing. */
+export type BeatMark = 'accent' | 'beat' | 'silent'
+export const BEAT_MARKS: readonly BeatMark[] = ['accent', 'beat', 'silent']
+
+/** Bars to play, then bars of silence, in the silent bars exercise: 1 to 16 each (#161). */
+export const MAX_GAP_BARS = 16
+
+/** The beat's level, as a share of the volume; the accent and subdivisions have their own (#161). */
+export const BEAT_LEVEL = 0.7
+const COUNT_LEVEL = 0.8
+
 export interface MetronomeSettings {
     beatsPerBar: number
     subdivision: Subdivision
@@ -25,6 +54,21 @@ export interface MetronomeSettings {
     countInBars: number
     /** A visual flash on each beat, beat one in another color, for noisy rooms (#77). */
     flash: boolean
+    /** The click's sound (#161), everywhere the plugin clicks. */
+    sound: ClickSound
+    /** The accent's level, 0 to 1, as a share of the volume (#161). */
+    accentVolume: number
+    /** The subdivisions' level, 0 to 1, as a share of the volume (#161). */
+    subVolume: number
+    /**
+     * Accent patterns by beats per bar ("7" → 7 marks), only those that differ from the usual one
+     * (an accent, then beats) (#161).
+     */
+    accents: Record<string, BeatMark[]>
+    /** The silent bars exercise: `playBars` bars of clicks, then `muteBars` of silence (#161). */
+    silentBars: boolean
+    playBars: number
+    muteBars: number
 }
 
 export const createDefaultMetronomeSettings = (): MetronomeSettings => ({
@@ -34,8 +78,110 @@ export const createDefaultMetronomeSettings = (): MetronomeSettings => ({
     trainerStep: 2,
     trainerBars: 4,
     countInBars: 1,
-    flash: false
+    flash: false,
+    sound: 'beep',
+    accentVolume: 1,
+    subVolume: 0.35,
+    accents: {},
+    silentBars: false,
+    playBars: 3,
+    muteBars: 1
 })
+
+/** How loud a click is (0 to 1): the volume times the share of its kind (#161). */
+export function clickLevel(
+    settings: Pick<MetronomeSettings, 'volume' | 'accentVolume' | 'subVolume'>,
+    kind: TickKind
+): number {
+    const share =
+        kind === 'accent'
+            ? settings.accentVolume
+            : kind === 'sub'
+              ? settings.subVolume
+              : kind === 'count'
+                ? COUNT_LEVEL
+                : BEAT_LEVEL
+    return settings.volume * share
+}
+
+/** The usual pattern: an accent on beat one, then beats. */
+export const defaultAccents = (beats: number): BeatMark[] =>
+    Array.from({ length: Math.max(1, beats) }, (_, n) => (n === 0 ? 'accent' : 'beat'))
+
+/** The accent pattern of a bar of `beats` beats: the one kept for that count, else the usual one. */
+export function accentsFor(patterns: Record<string, BeatMark[]>, beats: number): BeatMark[] {
+    const kept = patterns[String(beats)]
+    return kept && kept.length === beats ? [...kept] : defaultAccents(beats)
+}
+
+/** A click on a beat: accent, then normal, then silent, then accent again. */
+export const nextMark = (mark: BeatMark): BeatMark =>
+    mark === 'accent' ? 'beat' : mark === 'beat' ? 'silent' : 'accent'
+
+/**
+ * The patterns with beat `index` of a `beats`-beat bar set to `mark`; a pattern back to the usual
+ * one is dropped, so data.json only holds the patterns someone changed.
+ */
+export function withMark(
+    patterns: Record<string, BeatMark[]>,
+    beats: number,
+    index: number,
+    mark: BeatMark
+): Record<string, BeatMark[]> {
+    const pattern = accentsFor(patterns, beats)
+    if (index < 0 || index >= beats) return { ...patterns }
+    pattern[index] = mark
+    const out = { ...patterns }
+    const usual = defaultAccents(beats)
+    if (pattern.every((m, n) => m === usual[n])) delete out[String(beats)]
+    else out[String(beats)] = pattern
+    return out
+}
+
+/**
+ * Accent patterns read from data.json: keys 2 to 12, each a list of that many marks; anything else
+ * is dropped (#161).
+ */
+export function accentsFrom(value: unknown): Record<string, BeatMark[]> {
+    const out: Record<string, BeatMark[]> = {}
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return out
+    for (const [key, marks] of Object.entries(value as Record<string, unknown>)) {
+        const beats = Number(key)
+        if (!Number.isInteger(beats) || beats < 2 || beats > 12 || String(beats) !== key) continue
+        if (!Array.isArray(marks) || marks.length !== beats) continue
+        if (!marks.every((m): m is BeatMark => BEAT_MARKS.includes(m as BeatMark))) continue
+        out[key] = [...marks]
+    }
+    return out
+}
+
+/**
+ * What a click sounds as (#161): a subdivision stays one; a beat takes its mark in the pattern
+ * (null: silent). `kind` is the click's place (`tickKind`), `beat` its beat in the bar.
+ */
+export function markedKind(
+    kind: TickKind,
+    beat: number,
+    pattern: readonly BeatMark[]
+): TickKind | null {
+    if (kind === 'sub' || kind === 'count') return kind
+    const mark = pattern[beat] ?? (beat === 0 ? 'accent' : 'beat')
+    return mark === 'silent' ? null : mark
+}
+
+/**
+ * Whether bar `bar` (from 0, the first bar after the count-in) is silent in the silent bars
+ * exercise: `play` bars of clicks, then `mute` bars of silence, again and again (#161).
+ */
+export function isSilentBar(
+    settings: Pick<MetronomeSettings, 'silentBars' | 'playBars' | 'muteBars'>,
+    bar: number
+): boolean {
+    if (!settings.silentBars || bar < 0) return false
+    const play = Math.max(1, Math.floor(settings.playBars))
+    const mute = Math.max(1, Math.floor(settings.muteBars))
+    return bar % (play + mute) >= play
+}
 
 export const clampBpm = (bpm: number): number =>
     Math.round(Math.min(MAX_BPM, Math.max(MIN_BPM, Number.isFinite(bpm) ? bpm : MIN_BPM)))

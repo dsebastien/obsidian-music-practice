@@ -286,6 +286,22 @@ export const settingsEn = {
     'settings.item.flash.name': 'Flash on each beat',
     'settings.item.flash.desc':
         'A light that flashes on each beat, beat one in another color: for noisy rooms.',
+    'settings.item.clickSound.name': 'Sound',
+    'settings.item.clickSound.desc':
+        'The click of the metronome, of the count-ins of the players and of the chord change drill, and of the backing loop (with the beep, the backing loop keeps its own click). A new choice plays two bars.',
+    'settings.item.accentVolume.name': 'Accent volume',
+    'settings.item.accentVolume.desc':
+        'From 0 to 1, a share of the volume (1 by default). Beats play at 0.7.',
+    'settings.item.subVolume.name': 'Subdivision volume',
+    'settings.item.subVolume.desc':
+        'From 0 to 1, a share of the volume (0.35 by default). Beats play at 0.7.',
+    'settings.item.silentBars.name': 'Silent bars',
+    'settings.item.silentBars.desc':
+        'The metronome plays some bars, then stays silent for some: when it comes back, you hear if you kept the time.',
+    'settings.item.playBars.name': 'Bars played',
+    'settings.item.playBars.desc': 'With silent bars: bars of clicks, from 1 to 16.',
+    'settings.item.muteBars.name': 'Bars of silence',
+    'settings.item.muteBars.desc': 'With silent bars: bars without a click, from 1 to 16.',
     'settings.item.drillSeconds.name': 'Chord change drill length',
     'settings.item.drillSeconds.desc': 'Seconds, from 10 to 600 (a minute is the classic drill).',
     'settings.item.drillQuestions.name': 'Questions per drill',

@@ -516,27 +516,56 @@ video.mp-playalong-media {
 }
 
 .mp-metronome-beats {
-    @apply flex gap-2;
+    @apply flex flex-wrap gap-2;
 }
 
-.mp-metronome-dot {
-    width: 0.9em;
-    height: 0.9em;
+/* Each beat is a button (#161): a click changes its mark, accent → normal → silent. Doubled
+   class: Obsidian's button rule (0,1,1) would give it padding, a shadow and a background. */
+.mp-metronome-dot.mp-metronome-dot {
+    @apply p-0 cursor-pointer;
+    width: 1.5em;
+    height: 1.5em;
+    min-width: 0;
     border-radius: 50%;
+    box-shadow: none;
+    border: 2px solid transparent;
     background: var(--background-modifier-border);
 }
 
-.mp-metronome-dot.is-on {
+.mp-metronome-dot.mp-metronome-dot:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+}
+
+/* An accented beat: a ring in the text color. */
+.mp-metronome-dot.mp-metronome-dot.is-mark-accent {
+    border-color: var(--text-normal);
+}
+
+/* A silent beat: a dashed ring, faded. */
+.mp-metronome-dot.mp-metronome-dot.is-mark-silent {
+    @apply opacity-50;
+    border-style: dashed;
+    border-color: var(--text-muted);
+    background: transparent;
+}
+
+/* A silent bar of the exercise (#161): the beat moves, faded. */
+.mp-metronome-beats.is-silent-bar .mp-metronome-dot.mp-metronome-dot {
+    @apply opacity-40;
+}
+
+.mp-metronome-dot.mp-metronome-dot.is-on {
     background: var(--interactive-accent);
 }
 
-.mp-metronome-dot.is-accent {
+.mp-metronome-dot.mp-metronome-dot.is-accent {
     background: var(--text-error);
 }
 
 /* Count-in (#77): the dots go hollow until the first bar. */
-.mp-metronome-beats.is-count-in .mp-metronome-dot.is-on,
-.mp-metronome-beats.is-count-in .mp-metronome-dot.is-accent {
+.mp-metronome-beats.is-count-in .mp-metronome-dot.mp-metronome-dot.is-on,
+.mp-metronome-beats.is-count-in .mp-metronome-dot.mp-metronome-dot.is-accent {
     background: transparent;
     box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }

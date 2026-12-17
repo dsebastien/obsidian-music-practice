@@ -4,9 +4,13 @@
  */
 import { t } from '../i18n/i18n'
 import {
+    accentsFor,
     beatOf,
     clampBpm,
+    clickLevel,
     countInBeats,
+    isSilentBar,
+    markedKind,
     tickKind,
     tickSeconds,
     trainerBpm,
@@ -16,6 +20,7 @@ import {
     type TickKind,
     type Trainer
 } from '../domain/metronome'
+import { LONGEST_CLICK, playClick } from './click-sound'
 
 /** The learning note the metronome practices, for its BPMs and Save BPM. */
 export interface MetronomeItem {
@@ -45,6 +50,8 @@ export interface MetronomeState {
     pulse: number
     /** The item's time signature, used instead of the settings' beats and clicks (#77). */
     meter: ItemMeter | null
+    /** A silent bar of the silent bars exercise is passing: the click is off on purpose (#161). */
+    silent: boolean
 }
 
 /** A count-in for another player (#75): clicks on the metronome's clock, without starting it. */
@@ -67,8 +74,10 @@ export interface CountInHandle {
 
 const LOOKAHEAD_S = 0.12
 const INTERVAL_MS = 25
-const FREQUENCY: Record<TickKind, number> = { accent: 1600, beat: 1100, sub: 800, count: 2000 }
-const LOUDNESS: Record<TickKind, number> = { accent: 1, beat: 0.7, sub: 0.35, count: 0.8 }
+/** Bars a preview of the sound plays (#161). */
+const PREVIEW_BARS = 2
+
+type PlayClick = typeof playClick
 
 export class Metronome {
     state: MetronomeState = {
@@ -79,8 +88,13 @@ export class Metronome {
         item: null,
         countIn: false,
         pulse: 0,
-        meter: null
+        meter: null,
+        silent: false
     }
+    /** Bars started since the start (from 0, the first bar after the count-in), for silent bars. */
+    private bar = -1
+    /** The clicks of a preview still to sound (#161): a new preview or a start silences them. */
+    private previewNodes: AudioScheduledSourceNode[] = []
     private context: AudioContext | null = null
     private timer: number | null = null
     private tick = 0
@@ -98,7 +112,8 @@ export class Metronome {
 
     constructor(
         private readonly win: Window,
-        private readonly settings: () => MetronomeSettings
+        private readonly settings: () => MetronomeSettings,
+        private readonly play: PlayClick = playClick
     ) {}
 
     /** Called after every change (BPM, beat, start, stop); returns the unsubscribe. */
@@ -183,7 +198,10 @@ export class Metronome {
         if (!Context) throw new Error(t('metronome.error.noWebAudio'))
         this.context ??= new Context()
         this.context.resume().catch(() => {})
+        this.silencePreview()
         this.tick = 0
+        this.bar = -1
+        this.state.silent = false
         this.bars = 0
         this.taps = 0
         // The trainer goes on from the tempo it reached, not from where it first started.
@@ -209,6 +227,7 @@ export class Metronome {
         this.state.running = false
         this.state.beat = 0
         this.state.countIn = false
+        this.state.silent = false
         this.countInLeft = 0
         // Let the audio device rest until the next start.
         this.context?.suspend().catch(() => {})
@@ -230,7 +249,7 @@ export class Metronome {
         let timer: number | null = null
         const timers = request.window ?? this.win
         this.countIns++
-        const nodes: OscillatorNode[] = []
+        const nodes: AudioScheduledSourceNode[] = []
         let finish: (ok: boolean) => void = () => {}
         const done = new Promise<boolean>((resolve) => (finish = resolve))
         const cancel = (): void => {
@@ -264,7 +283,6 @@ export class Metronome {
             .catch(() => {})
             .then(() => {
                 if (cancelled) return
-                const { volume } = this.settings()
                 const beat = tickSeconds(request.bpm, 1)
                 // A lead longer than the clicks (a long pre-roll at a slow speed): the clicks start
                 // later, so the player never has to start before now.
@@ -272,7 +290,7 @@ export class Metronome {
                     context.currentTime + 0.05 + Math.max(0, request.lead - request.beats * beat)
                 for (let n = 0; n < request.beats; n++) {
                     const kind: TickKind = n % request.beatsPerBar === 0 ? 'count' : 'beat'
-                    nodes.push(this.click(context, start + n * beat, kind, volume))
+                    nodes.push(...this.click(context, start + n * beat, kind))
                 }
                 const end = start + request.beats * beat - request.lead
                 const delay = Math.max(0, (end - context.currentTime) * 1000)
@@ -315,15 +333,15 @@ export class Metronome {
     private schedule(): void {
         const context = this.context
         if (!context || !this.state.running) return
-        const { volume } = this.settings()
+        const settings = this.settings()
         const { beatsPerBar, subdivision } = this.meterNow()
         // After a stall (a busy window, a throttled tab), go on from now: never play the missed clicks at once.
         if (this.nextAt < context.currentTime) this.nextAt = context.currentTime + 0.02
         // The count-in: one click a beat, then the first bar starts (#77).
         while (this.countInLeft > 0 && this.nextAt < context.currentTime + LOOKAHEAD_S) {
             const n = this.countInTotal - this.countInLeft
-            this.click(context, this.nextAt, n % beatsPerBar === 0 ? 'count' : 'beat', volume)
-            this.showBeat(context, this.nextAt, n % beatsPerBar, true, true)
+            this.click(context, this.nextAt, n % beatsPerBar === 0 ? 'count' : 'beat')
+            this.showBeat(context, this.nextAt, n % beatsPerBar, true, true, false)
             this.nextAt += tickSeconds(this.state.bpm, 1)
             this.countInLeft--
         }
@@ -333,52 +351,95 @@ export class Metronome {
             this.meter = { beats: beatsPerBar, subdivision }
             this.tick = 0
         }
+        // The accent pattern of this many beats, read at each pass: a change is heard at once (#161).
+        const pattern = accentsFor(settings.accents, beatsPerBar)
         while (this.nextAt < context.currentTime + LOOKAHEAD_S) {
             const kind = tickKind(this.tick, beatsPerBar, subdivision)
-            if (kind === 'accent' && this.tick > 0) {
-                this.bars++
-                if (this.state.trainer)
-                    this.state.bpm = trainerBpm(this.state.trainer, this.bars, this.taps)
+            if (kind === 'accent') {
+                this.bar++
+                if (this.tick > 0) {
+                    this.bars++
+                    if (this.state.trainer)
+                        this.state.bpm = trainerBpm(this.state.trainer, this.bars, this.taps)
+                }
             }
-            this.click(context, this.nextAt, kind, volume)
-            this.showBeat(
-                context,
-                this.nextAt,
-                beatOf(this.tick, beatsPerBar, subdivision),
-                false,
-                kind !== 'sub'
-            )
+            const beat = beatOf(this.tick, beatsPerBar, subdivision)
+            const silent = isSilentBar(settings, this.bar)
+            const sounds = markedKind(kind, beat, pattern)
+            if (sounds && !silent) this.click(context, this.nextAt, sounds)
+            this.showBeat(context, this.nextAt, beat, false, kind !== 'sub', silent)
             this.nextAt += tickSeconds(this.state.bpm, subdivision)
             this.tick++
         }
     }
 
-    private click(
-        context: AudioContext,
-        at: number,
-        kind: TickKind,
-        volume: number
-    ): OscillatorNode {
-        const oscillator = context.createOscillator()
-        const gain = context.createGain()
-        oscillator.frequency.value = FREQUENCY[kind]
-        const peak = Math.max(0.0001, volume * LOUDNESS[kind])
-        gain.gain.setValueAtTime(0.0001, at)
-        gain.gain.exponentialRampToValueAtTime(peak, at + 0.002)
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.05)
-        oscillator.connect(gain).connect(context.destination)
-        oscillator.start(at)
-        oscillator.stop(at + 0.06)
-        return oscillator
+    /** One click of the sound and levels of the settings now, at `at` on the audio clock. */
+    private click(context: AudioContext, at: number, kind: TickKind): AudioScheduledSourceNode[] {
+        const settings = this.settings()
+        return this.play(
+            context,
+            context.destination,
+            settings.sound,
+            kind,
+            at,
+            clickLevel(settings, kind)
+        )
     }
 
-    /** Moves the beat display when the click sounds; a beat (not a subdivision) also pulses. */
+    /**
+     * Plays two bars of the click as the settings are now (sound, beats, clicks, accent pattern,
+     * levels), without starting the metronome, so a new sound is heard before it's kept (#161).
+     * Nothing while the metronome runs: the change is heard there already.
+     */
+    preview(): void {
+        if (this.state.running) return
+        const Context = (this.win as Window & { AudioContext?: typeof AudioContext }).AudioContext
+        if (!Context) return
+        this.context ??= new Context()
+        const context = this.context
+        this.silencePreview()
+        context.resume().catch(() => {})
+        const settings = this.settings()
+        const { beatsPerBar, subdivision } = this.meterNow()
+        const pattern = accentsFor(settings.accents, beatsPerBar)
+        const step = tickSeconds(this.state.bpm, subdivision)
+        const start = context.currentTime + 0.05
+        const clicks = PREVIEW_BARS * beatsPerBar * subdivision
+        for (let n = 0; n < clicks; n++) {
+            const kind = markedKind(
+                tickKind(n, beatsPerBar, subdivision),
+                beatOf(n, beatsPerBar, subdivision),
+                pattern
+            )
+            if (kind) this.previewNodes.push(...this.click(context, start + n * step, kind))
+        }
+        // The audio device rests once the preview is over.
+        this.rest((clicks * step + 0.05 + LONGEST_CLICK) * 1000 + 150)
+    }
+
+    /** Stops the clicks of a preview that are still to sound. */
+    private silencePreview(): void {
+        for (const node of this.previewNodes) {
+            try {
+                node.stop(0)
+            } catch {
+                // Already stopped.
+            }
+        }
+        this.previewNodes = []
+    }
+
+    /**
+     * Moves the beat display when the click sounds; a beat (not a subdivision) also pulses. `silent`:
+     * the bar is a silent bar of the exercise (#161).
+     */
     private showBeat(
         context: AudioContext,
         at: number,
         beat: number,
         countIn: boolean,
-        pulse: boolean
+        pulse: boolean,
+        silent: boolean
     ): void {
         const delay = Math.max(0, (at - context.currentTime) * 1000)
         const id = this.win.setTimeout(() => {
@@ -386,6 +447,7 @@ export class Metronome {
             if (!this.state.running) return
             this.state.beat = beat
             this.state.countIn = countIn
+            this.state.silent = silent
             if (pulse) this.state.pulse++
             this.changed()
         }, delay)
