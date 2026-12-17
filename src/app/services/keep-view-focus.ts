@@ -1,23 +1,37 @@
 /**
  * Keep this view (#83) writes `staves:` in the block: Obsidian draws a new block and removes the
  * old one while the focus is in it (the button is in its settings panel), so the focus falls to
- * the page body. The block that asked is remembered here (its note and the line its fence is on:
- * the `staves:` line goes inside the block, so the fence keeps its line), and the new block at
- * that place gives the focus to its Settings button once drawn (music-notation 0.28.1,
- * `focusSettings()`).
+ * the page body. The block that asked is remembered here, and the new block at its place gives
+ * the focus to its Settings button once drawn (music-notation 0.28.1, `focusSettings()`).
+ *
+ * Its place: its note, the line Obsidian gives its section (the `staves:` line goes inside the
+ * block, so that line stays), the pane or embed it shows in, and the text it will have. A callout
+ * or a list is one section, so its blocks share a line; two panes on one note, or an embed of it,
+ * share the note and the line: the pane or embed, and the new text, tell them apart.
  */
 
-/** A block of a note: its note and the line of its opening fence (`getSectionInfo`). */
+/** A block as drawn: where it is, and its text. */
 export interface BlockPlace {
     sourcePath: string
+    /** The first line of its section (`getSectionInfo`). */
     line: number
+    /** Its text, as Obsidian gives it to the code block processor. */
+    source: string
+    /** The pane or embed it shows in (`blockHolder`); null when it's in none. */
+    holder: Element | null
 }
+
+/** The pane (`.workspace-leaf-content`) or embed (`.markdown-embed`) a block shows in. */
+export const blockHolder = (el: HTMLElement): Element | null =>
+    el.closest('.markdown-embed, .workspace-leaf-content')
 
 /** A request is forgotten after this long (the new block draws within a second or two). */
 export const KEEP_VIEW_FOCUS_MS = 5000
 
 interface FocusRequest {
     place: BlockPlace
+    /** The text the block has once its view is written. */
+    expected: string
     /** The block that asked: the focus still in it (or lost with it) is no choice of the user. */
     from: HTMLElement
     doc: Document
@@ -30,12 +44,19 @@ export class KeepViewFocus {
     constructor(private readonly now: () => number = () => Date.now()) {}
 
     /**
-     * The block at `place`, drawn in `from`, writes its view: the next block drawn there takes the
-     * focus. Nothing is asked when the place is unknown.
+     * The block at `place`, drawn in `from`, writes its view, so its text becomes `expected`
+     * (`withStaves`, as the note is written): the next block drawn at that place with that text
+     * takes the focus. Nothing is asked when the place is unknown.
      */
-    ask(place: BlockPlace | null, from: HTMLElement): void {
+    ask(place: BlockPlace | null, expected: string, from: HTMLElement): void {
         this.request = place
-            ? { place, from, doc: from.ownerDocument, until: this.now() + KEEP_VIEW_FOCUS_MS }
+            ? {
+                  place,
+                  expected,
+                  from,
+                  doc: from.ownerDocument,
+                  until: this.now() + KEEP_VIEW_FOCUS_MS
+              }
             : null
     }
 
@@ -53,12 +74,7 @@ export class KeepViewFocus {
             this.request = null
             return false
         }
-        if (
-            doc !== request.doc ||
-            place.sourcePath !== request.place.sourcePath ||
-            place.line !== request.place.line
-        )
-            return false
+        if (doc !== request.doc || !samePlace(place, request)) return false
         if (!focusLost(doc, request.from)) {
             this.request = null
             return false
@@ -73,6 +89,13 @@ export class KeepViewFocus {
         this.request = null
     }
 }
+
+/** Whether a drawn block is the one a request waits for: same note, line, pane or embed, text. */
+const samePlace = (place: BlockPlace, request: FocusRequest): boolean =>
+    place.sourcePath === request.place.sourcePath &&
+    place.line === request.place.line &&
+    place.holder === request.place.holder &&
+    place.source === request.expected
 
 /**
  * Whether the focus is nowhere the user chose: on the page body, gone with a removed element, or

@@ -24,7 +24,7 @@ import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
 import { colorsOf, recolorTab } from './tab-colors'
-import { KeepViewFocus } from './keep-view-focus'
+import { KeepViewFocus, blockHolder } from './keep-view-focus'
 import type { BlockPlace } from './keep-view-focus'
 import type { TextTabView } from '../ui/text-tab-view'
 
@@ -171,6 +171,19 @@ export function textTabSource(source: string): string | null {
     const { settings, rest } = splitSettings(source)
     const tex = textTabOf(rest)
     return tex === null ? null : [...settings, tex].join('\n')
+}
+
+/**
+ * A tab block's text with `staves: <view>` (Keep this view, #83): its `staves:` line changed in
+ * place, else a new first line. The rest stays as written.
+ */
+export function withStaves(source: string, staves: Staves): string {
+    const { settings } = splitSettings(source)
+    const at = settings.findIndex((line) => /^\s*staves\s*:/i.test(line))
+    if (at < 0) return `staves: ${staves}\n${source}`
+    const lines = source.split('\n')
+    lines[at] = `staves: ${staves}`
+    return lines.join('\n')
 }
 
 /** A plain-text tab drawn as tablature: its text, and the conversion in its note (#84). */
@@ -609,15 +622,23 @@ export class NotationBlocks {
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
                 const inNote = /\.md$/i.test(ctx.sourcePath)
                 const { convert, keepView } = tabs
-                // The block's place in its note, read when asked (Keep this view's focus).
+                // The block's place, read when asked (Keep this view's focus): its note, its
+                // section's line, its pane or embed, its text.
                 const place = (): BlockPlace | null => {
                     const section = ctx.getSectionInfo(el)
-                    return section ? { sourcePath: ctx.sourcePath, line: section.lineStart } : null
+                    return section
+                        ? {
+                              sourcePath: ctx.sourcePath,
+                              line: section.lineStart,
+                              source,
+                              holder: blockHolder(el)
+                          }
+                        : null
                 }
                 const keep =
                     keepView && inNote
                         ? (staves: Staves) => {
-                              this.keepFocus.ask(place(), el)
+                              this.keepFocus.ask(place(), withStaves(source, staves), el)
                               keepView(request, staves)
                           }
                         : null
