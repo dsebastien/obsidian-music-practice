@@ -394,7 +394,10 @@ class TabChild extends MarkdownRenderChild {
 
 /** What the notation blocks need from the plugin. */
 export type NotationHost = Pick<Plugin, 'registerMarkdownCodeBlockProcessor'> & {
-    app: { workspace: Pick<Workspace, 'getLeavesOfType'> }
+    app: {
+        /** `containerEl`: in the main window (`recolorTabs`); absent in some tests. */
+        workspace: Pick<Workspace, 'getLeavesOfType'> & Partial<Pick<Workspace, 'containerEl'>>
+    }
 }
 
 /** A right-click on a drawn block (#51): the block, its language, its note, where it is in it. */
@@ -501,8 +504,11 @@ export class NotationBlocks {
     private readonly liveTabs = new Set<TabChild>()
     /** The block that wrote its view (Keep this view): the new block there takes the focus. */
     private readonly keepFocus = new KeepViewFocus()
-    /** Stops each wait for a theme change to reach a window (`recolorTabs`). */
-    private themeWatch: (() => void)[] = []
+    /**
+     * The popout windows waiting for a theme change to reach them (`recolorTabs`), each with the
+     * function that stops its wait. A window leaves it when the wait ends.
+     */
+    private readonly themeWatch = new Map<Document, () => void>()
 
     constructor(
         private readonly plugin: NotationHost,
@@ -754,22 +760,29 @@ export class NotationBlocks {
         const tabs = [...this.liveTabs]
         for (const child of tabs) child.recolor()
         // A popout window takes the theme after the event (see `onNextStyleChange`): its tabs
-        // are read again once its styles change. Nothing is drawn again where the colors are
-        // the same (the main window, already right).
+        // are read again once its styles change. The main window has it at the event: its tabs
+        // are right, and a wait there would only end at some later, unrelated change. A wait
+        // ends when its popout closes, so that window's document is not kept.
         this.stopThemeWatch()
-        for (const doc of new Set(tabs.map((child) => child.document)))
-            this.themeWatch.push(
-                onNextStyleChange(doc, () => {
+        const main = this.plugin.app.workspace.containerEl?.ownerDocument
+        for (const doc of new Set(tabs.map((child) => child.document))) {
+            if (doc === main) continue
+            const stop = onNextStyleChange(
+                doc,
+                () => {
                     for (const child of [...this.liveTabs])
                         if (child.document === doc) child.recolor()
-                })
+                },
+                () => this.themeWatch.delete(doc)
             )
+            this.themeWatch.set(doc, stop)
+        }
     }
 
     /** Stops waiting for the theme to reach the windows. */
     private stopThemeWatch(): void {
-        for (const stop of this.themeWatch) stop()
-        this.themeWatch = []
+        for (const stop of [...this.themeWatch.values()]) stop()
+        this.themeWatch.clear()
     }
 
     /**

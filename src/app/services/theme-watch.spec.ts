@@ -9,6 +9,7 @@ function page() {
     const watched: [string, MutationObserverInit][] = []
     let callback: (() => void) | null = null
     let on = false
+    let hide: (() => void)[] = []
     const body = { name: 'body' }
     const head = { name: 'head' }
     const doc = {
@@ -26,6 +27,12 @@ function page() {
                 disconnect() {
                     on = false
                 }
+            },
+            addEventListener: (type: string, listener: () => void) => {
+                if (type === 'pagehide') hide.push(listener)
+            },
+            removeEventListener: (_type: string, listener: () => void) => {
+                hide = hide.filter((l) => l !== listener)
             }
         }
     }
@@ -33,6 +40,11 @@ function page() {
         doc: fake<Document>(doc),
         watched,
         on: () => on,
+        /** The window closes. */
+        close: () => {
+            for (const listener of [...hide]) listener()
+        },
+        hideListeners: () => hide.length,
         change: () => {
             if (on) callback?.()
         }
@@ -55,12 +67,45 @@ describe('onNextStyleChange', () => {
     })
 
     it('stops waiting when asked', () => {
-        const { doc, on, change } = page()
+        const { doc, on, change, hideListeners } = page()
         const runs: number[] = []
-        const stop = onNextStyleChange(doc, () => runs.push(1))
+        const ends: number[] = []
+        const stop = onNextStyleChange(
+            doc,
+            () => runs.push(1),
+            () => ends.push(1)
+        )
+        stop()
         stop()
         change()
-        expect([runs, on()]).toEqual([[], false])
+        expect([runs, on(), hideListeners(), ends]).toEqual([[], false, 0, [1]])
+    })
+
+    it('stops waiting when its window closes, so that its page is not kept', () => {
+        const { doc, on, change, close, hideListeners } = page()
+        const runs: number[] = []
+        const ends: number[] = []
+        onNextStyleChange(
+            doc,
+            () => runs.push(1),
+            () => ends.push(1)
+        )
+        expect([on(), hideListeners()]).toEqual([true, 1])
+        close()
+        change()
+        expect([runs, on(), hideListeners(), ends]).toEqual([[], false, 0, [1]])
+    })
+
+    it('says it ended once it ran, and lets go of the window', () => {
+        const { doc, change, hideListeners } = page()
+        const order: string[] = []
+        onNextStyleChange(
+            doc,
+            () => order.push('run'),
+            () => order.push('ended')
+        )
+        change()
+        expect([order, hideListeners()]).toEqual([['ended', 'run'], 0])
     })
 
     it('does nothing in a document without MutationObserver', () => {

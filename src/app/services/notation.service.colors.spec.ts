@@ -91,6 +91,55 @@ async function setup() {
             })
         }
     }))
+    /**
+     * A window's page: its text color (`color()`), observers of its styles, told by `changed()`
+     * (Obsidian copies the theme into a popout after css-change: `applyTheme`), and its
+     * `pagehide` listeners, told by `close()`; no canvas, so colors are read as written.
+     */
+    const page = (color: () => string) => {
+        const observers: { run: () => void; on: boolean }[] = []
+        let hide: (() => void)[] = []
+        const doc = {
+            body: {},
+            head: {},
+            defaultView: {
+                getComputedStyle: () => ({ color: color() }),
+                MutationObserver: class {
+                    private readonly entry: { run: () => void; on: boolean }
+                    constructor(run: () => void) {
+                        this.entry = { run, on: false }
+                        observers.push(this.entry)
+                    }
+                    observe() {
+                        this.entry.on = true
+                    }
+                    disconnect() {
+                        this.entry.on = false
+                    }
+                },
+                addEventListener: (_type: 'pagehide', listener: () => void) => hide.push(listener),
+                removeEventListener: (_type: 'pagehide', listener: () => void) => {
+                    hide = hide.filter((l) => l !== listener)
+                }
+            },
+            createElement: () => ({ getContext: () => null })
+        }
+        return {
+            doc,
+            changed: () => {
+                for (const observer of [...observers]) if (observer.on) observer.run()
+            },
+            close: () => {
+                for (const listener of [...hide]) listener()
+            },
+            /** The observers still waiting, and the pagehide listeners left. */
+            waiting: () => observers.filter((o) => o.on).length,
+            hideListeners: () => hide.length
+        }
+    }
+    // The main window's page: its text color is the theme's.
+    const main = page(() => theme)
+    const doc = main.doc
     const { NotationBlocks } = await import('./notation.service')
     type Processor = (source: string, el: HTMLElement, ctx: unknown) => void
     const processors = new Map<string, Processor>()
@@ -99,7 +148,8 @@ async function setup() {
             registerMarkdownCodeBlockProcessor: (language: string, p: Processor) => {
                 processors.set(language, p)
             },
-            app: { workspace: { getLeavesOfType: () => [] } }
+            // The workspace is in the main window.
+            app: { workspace: { getLeavesOfType: () => [], containerEl: { ownerDocument: doc } } }
         }),
         () => fake({ tab: true, score: true }),
         undefined,
@@ -113,43 +163,15 @@ async function setup() {
         }
     )
     blocks.sync()
-    // A page whose text color is the theme's; no canvas here, so colors are read as written.
-    const doc = {
-        defaultView: { getComputedStyle: () => ({ color: theme }) },
-        createElement: () => ({ getContext: () => null })
-    }
-    /**
-     * A popout window's page: its own text color, which Obsidian sets after css-change
-     * (`applyTheme`), and observers of its styles, told then.
-     */
+    // A popout window's page: its own text color, set after css-change.
     let popoutTheme = DARK
-    const observers: { run: () => void; on: boolean }[] = []
-    const popout = {
-        body: {},
-        head: {},
-        defaultView: {
-            getComputedStyle: () => ({ color: popoutTheme }),
-            MutationObserver: class {
-                private readonly entry: { run: () => void; on: boolean }
-                constructor(run: () => void) {
-                    this.entry = { run, on: false }
-                    observers.push(this.entry)
-                }
-                observe() {
-                    this.entry.on = true
-                }
-                disconnect() {
-                    this.entry.on = false
-                }
-            }
-        },
-        createElement: () => ({ getContext: () => null })
-    }
+    const pop = page(() => popoutTheme)
+    const popout = pop.doc
     /** Draws a tab block; resolves once renderTab was called. */
-    const draw = async (source = ':4 0.6 2.5', page: unknown = doc) => {
+    const draw = async (source = ':4 0.6 2.5', inPage: unknown = doc) => {
         const el = fake<HTMLElement>({
             isConnected: true,
-            ownerDocument: page,
+            ownerDocument: inPage,
             closest: () => null,
             createDiv: () => ({ remove: () => {} }),
             onWindowMigrated: () => () => {}
@@ -176,10 +198,14 @@ async function setup() {
         /** Obsidian copies the theme into the popout: its styles change. */
         applyPopoutTheme: (color: string) => {
             popoutTheme = color
-            for (const observer of [...observers]) if (observer.on) observer.run()
+            pop.changed()
         },
-        /** The observers still waiting. */
-        waiting: () => observers.filter((o) => o.on).length
+        /** The popout's observers still waiting. */
+        waiting: () => pop.waiting(),
+        main,
+        pop,
+        /** The windows the plugin waits for (its private state, read for the test only). */
+        watched: () => [...fake<{ themeWatch: Map<unknown, unknown> }>(blocks).themeWatch.keys()]
     }
 }
 
@@ -296,6 +322,40 @@ describe('css-change: recolorTabs (#165)', () => {
         expect(waiting()).toBe(1)
         blocks.unload()
         expect(waiting()).toBe(0)
+    })
+
+    it('waits for no style change in the main window: it has the theme at css-change', async () => {
+        // A wait there ended only at a later, unrelated change, and read every tab again.
+        const { blocks, draw, setTheme, popout, main, watched } = await setup()
+        const tab = await draw()
+        await draw(':4 3.6', popout)
+        tab.settle({ ok: true, error: null })
+        await flush()
+        setTheme(LIGHT)
+        blocks.recolorTabs()
+        expect(tab.calls).toEqual([`colors ${LIGHT}`, 'updateSettings', 'render'])
+        expect(main.waiting()).toBe(0)
+        expect(watched()).toEqual([popout])
+        tab.calls.length = 0
+        main.changed()
+        expect(tab.calls).toEqual([])
+    })
+
+    it('stops waiting for a popout when it closes, and keeps no reference to its page', async () => {
+        const { blocks, draw, setTheme, popout, pop, watched } = await setup()
+        const tab = await draw(':4 3.6', popout)
+        tab.settle({ ok: true, error: null })
+        await flush()
+        setTheme(LIGHT)
+        blocks.recolorTabs()
+        expect([pop.waiting(), pop.hideListeners(), watched()]).toEqual([1, 1, [popout]])
+        pop.close()
+        expect([pop.waiting(), pop.hideListeners(), watched()]).toEqual([0, 0, []])
+        // A wait that ran is let go too.
+        blocks.recolorTabs()
+        expect(watched()).toEqual([popout])
+        pop.changed()
+        expect([pop.waiting(), pop.hideListeners(), watched()]).toEqual([0, 0, []])
     })
 
     it('leaves a drawn tab that is off the page', async () => {
