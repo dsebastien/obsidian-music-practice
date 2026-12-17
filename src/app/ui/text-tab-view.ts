@@ -5,6 +5,7 @@
  * own document (popout windows).
  */
 import { t } from '../i18n/i18n'
+import { leaveFullScreen, refocusWhenBack } from './full-screen'
 
 /**
  * The attribute that makes the library close its settings panel on a click of a button the app
@@ -27,7 +28,10 @@ export interface TextTabViewOptions {
 }
 
 export interface TextTabView {
-    /** Shows the text (true) or the tablature (false). */
+    /**
+     * Shows the text (true) or the tablature (false). The text waits until the drawing has left
+     * the browser's full screen, when it was in it.
+     */
     show(text: boolean): void
     /** Whether the text shows. */
     readonly showingText: boolean
@@ -70,8 +74,10 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
      * chooses no new place for the focus).
      * **Text** gives it to **Show as tab**; **Show as tab** to the bar's Settings button (#165),
      * else to **Text** (a bar without Settings: drums).
+     * `left`: the drawing has just left full screen; the window is resizing, and the note may lay
+     * its sections out again (see `refocusWhenBack`).
      */
-    const show = (text: boolean, focus = false) => {
+    const swap = (text: boolean, focus: boolean, left = false) => {
         showingText = text
         if (text) panel.toggle(true)
         else el.toggle(true)
@@ -80,10 +86,20 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
                 ? showTab
                 : (bar?.querySelector<HTMLElement>('.mn-settings-button') ?? showText)
             target?.focus({ preventScroll: true })
+            if (target && left) refocusWhenBack(target)
         }
         if (text) el.toggle(false)
         else panel.toggle(false)
         options.onShow?.(text)
+    }
+    /**
+     * The text replaces the drawing, which may be in the browser's full screen (**Text** is in
+     * its settings panel there): full screen ends first, else the hidden block would keep the
+     * window in it, with nothing that responds (see `leaveFullScreen`).
+     */
+    const show = (text: boolean, focus = false) => {
+        if (text) leaveFullScreen(el, (left) => swap(true, focus, left))
+        else swap(false, focus)
     }
     if (options.drawn)
         showTab = button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () =>

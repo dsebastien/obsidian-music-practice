@@ -1,8 +1,39 @@
 import { describe, expect, it } from 'bun:test'
 import { textTabView } from './text-tab-view'
 
-/** What happened to the elements, in order: shown, hidden, focused. */
+/** What happened to the elements, in order: shown, hidden, focused, full screen left. */
 const events: string[] = []
+
+/**
+ * The page the blocks are in, with the browser's full screen: `fullscreenElement` is set by a
+ * test; `exitFullscreen` clears it and fires `fullscreenchange` when the test says (`settle`).
+ */
+const page = {
+    fullscreenElement: null as El | null,
+    listeners: [] as (() => void)[],
+    exiting: null as (() => void) | null,
+    addEventListener(_type: 'fullscreenchange', listener: () => void): void {
+        this.listeners.push(listener)
+    },
+    removeEventListener(_type: 'fullscreenchange', listener: () => void): void {
+        this.listeners = this.listeners.filter((l) => l !== listener)
+    },
+    exitFullscreen(): Promise<void> {
+        events.push('exit full screen')
+        return new Promise((resolve) => {
+            this.exiting = () => {
+                this.fullscreenElement = null
+                for (const listener of [...this.listeners]) listener()
+                resolve()
+            }
+        })
+    },
+    /** The browser has left full screen. */
+    settle(): void {
+        this.exiting?.()
+        this.exiting = null
+    }
+}
 
 /** An element with the Obsidian helpers the view uses (no DOM in these tests). */
 class El {
@@ -35,6 +66,12 @@ class El {
     }
     get parentElement(): El | null {
         return this.parent
+    }
+    get ownerDocument(): typeof page {
+        return page
+    }
+    contains(other: El): boolean {
+        return other === this || this.children.some((child) => child.contains(other))
     }
     remove(): void {
         if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this)
@@ -181,6 +218,46 @@ describe('textTabView (#84)', () => {
         events.length = 0
         v.show(true)
         expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
+    })
+
+    it('leaves the browser full screen before Text hides the drawing', async () => {
+        // The drawing hidden while it is the full screen element kept the window in full
+        // screen, with Show as tab out of reach of clicks and keys, until Escape.
+        const { el, bar } = drawnBlock(true, true)
+        const shown: boolean[] = []
+        const v = view(el, { onShow: (text) => shown.push(text) })
+        page.fullscreenElement = el
+        // The library's own handler, on the page before the click: puts the block back.
+        const library = () => events.push('library leaves full screen')
+        page.addEventListener('fullscreenchange', library)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        // Nothing hides while the browser leaves full screen.
+        expect(events).toEqual(['exit full screen'])
+        expect([el.shown, v.showingText, shown]).toEqual([true, false, []])
+        page.settle()
+        await Promise.resolve()
+        expect(events).toEqual([
+            'exit full screen',
+            'library leaves full screen',
+            'show mp-tab-text',
+            'focus mp-tab-show-tab',
+            'hide mn-tab'
+        ])
+        expect([el.shown, v.showingText, shown]).toEqual([false, true, [true]])
+        // Done once: its listener is gone.
+        expect(page.listeners).toEqual([library])
+        page.removeEventListener('fullscreenchange', library)
+    })
+
+    it('leaves alone a full screen that is not the drawing (another block)', () => {
+        const { el, bar } = drawnBlock()
+        view(el)
+        page.fullscreenElement = drawnBlock().el
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
+        page.fullscreenElement = null
     })
 
     it('gives the focus to the bar after Show as tab: Settings, else Text (#165)', () => {
