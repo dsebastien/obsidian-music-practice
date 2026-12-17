@@ -23,7 +23,7 @@ import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
-import { colorsOf, recolorTab } from './tab-colors'
+import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
 import { KeepViewFocus, blockHolder } from './keep-view-focus'
 import type { BlockPlace } from './keep-view-focus'
 import type { TextTabView } from '../ui/text-tab-view'
@@ -223,7 +223,7 @@ class TabChild extends MarkdownRenderChild {
     private result: TabResult | null = null
     /** Whether `result` is drawn (its alphaTab worker has loaded). */
     private drawn = false
-    /** The colors `result` is drawn with (their key), to draw it again when the theme changes. */
+    /** The colors `result` is drawn with (`keyOfApi`), to draw it again when the theme changes. */
     private colors: string | null = null
     private loading: HTMLElement | null = null
     private gone = false
@@ -323,8 +323,13 @@ class TabChild extends MarkdownRenderChild {
                 void result.ready.then(({ ok, line }) => {
                     if (this.gone || result !== this.result) return
                     this.drawn = ok
-                    if (ok) this.colors = JSON.stringify(colorsOf(result.el))
-                    if (ok) this.host.decorate?.(result, this.sourcePath)
+                    if (ok) {
+                        // The colors alphaTab was made with, not the ones of now: a theme change
+                        // while it loaded found it not drawn yet; it takes the new ones here.
+                        this.colors = result.api ? keyOfApi(result.api) : null
+                        this.recolor()
+                        this.host.decorate?.(result, this.sourcePath)
+                    }
                     // A text tab alphaTab can't draw shows as code, as before (#84).
                     if (this.textTab) this.showText(result.el, ok, result.api)
                     else if (!ok) showSource(result.el, this.source, line ?? null)
