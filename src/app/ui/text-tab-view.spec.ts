@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { textTabView } from './text-tab-view'
+import { CLOSE_SETTINGS, textTabView } from './text-tab-view'
 
 /** What happened to the elements, in order: shown, hidden, focused. */
 const events: string[] = []
@@ -10,6 +10,7 @@ class El {
     parent: El | null = null
     shown = true
     title = ''
+    readonly attrs: Record<string, string> = {}
     private readonly listeners: Record<string, ((event: unknown) => void)[]> = {}
 
     constructor(
@@ -60,6 +61,9 @@ class El {
             if (found) return found
         }
         return null
+    }
+    setAttribute(name: string, value: string): void {
+        this.attrs[name] = value
     }
     toggle(show: boolean): void {
         this.shown = show
@@ -205,6 +209,22 @@ describe('textTabView (#84)', () => {
         events.length = 0
         v.show(false)
         expect(events).toEqual(['show mn-tab', 'hide mp-tab-text'])
+    })
+
+    it('lets the library close its settings panel on a click of Text (music-notation #201)', () => {
+        // Without it the panel closed only when the focus left it: never on a touch tap that
+        // gives no focus, nor in a window without the focus.
+        expect(CLOSE_SETTINGS).toBe('data-mn-close-settings')
+        const { el, bar } = drawnBlock(true, true)
+        view(el, { edit: () => {} })
+        expect(bar.find('mp-tab-show-text').attrs).toEqual({ [CLOSE_SETTINGS]: '' })
+        // Only Text: the other buttons stay outside the panel.
+        expect(bar.find('mp-tab-edit').attrs).toEqual({})
+        expect(el.parentElement!.find('mp-tab-show-tab').attrs).toEqual({})
+        // The focus still moves to Show as tab (the library chooses no place for it).
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
     })
 
     it("shows the text with no way back when alphaTab couldn't draw it", () => {
