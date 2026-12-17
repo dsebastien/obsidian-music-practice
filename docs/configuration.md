@@ -92,22 +92,28 @@ Without the pack, everything plays offline with the built-in soundfont. The pack
 
 ## Metronome
 
-| Setting                            | Default       | What it does                                                                                                               |
-| ---------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Beats per bar                      | 4             | From 2 to 12; the first is accented.                                                                                       |
-| Clicks                             | Quarter notes | Per beat: quarter notes, eighths, triplets, sixteenths.                                                                    |
-| Volume                             | 0.7           | From 0 to 1.                                                                                                               |
-| Speed trainer step                 | 2             | BPM added at each step.                                                                                                    |
-| Speed trainer bars                 | 4             | Bars between two steps.                                                                                                    |
-| Count-in                           | 1             | Bars of clicks before the first bar, from 0 (none) to 4. With it on, a chord change drill counts 3, 2, 1 before it starts. |
-| Flash on each beat                 | Off           | A light that flashes on each beat, beat one in another color: for noisy rooms.                                             |
-| Chord change drill length          | 60            | Seconds, from 10 to 600.                                                                                                   |
-| Questions per drill                | 20            | Note, chord and scale drills: questions in one drill, from 1 to 100.                                                       |
-| Weak spots share                   | 60            | Percent of the questions about your weak spots, from 0 to 100.                                                             |
-| Right answers to clear a weak spot | 3             | Right answers in a row, each faster than the fast answer, from 1 to 10.                                                    |
-| Fast answer                        | 2             | Seconds, from 0.5 to 10.                                                                                                   |
-| Fast answer, ear training          | 4             | Seconds, from 0.5 to 20, for intervals, chords, scales and degrees by ear (naming what you hear takes longer).             |
-| Guided ear training                | On            | Ear training drills start with two items and add the next one once you know them all. Off: everything you picked at once.  |
+| Setting                            | Default       | What it does                                                                                                                              |
+| ---------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Beats per bar                      | 4             | From 2 to 12; the first is accented.                                                                                                      |
+| Clicks                             | Quarter notes | Per beat: quarter notes, eighths, triplets, sixteenths.                                                                                   |
+| Volume                             | 0.7           | From 0 to 1.                                                                                                                              |
+| Speed trainer step                 | 2             | BPM added at each step.                                                                                                                   |
+| Speed trainer bars                 | 4             | Bars between two steps.                                                                                                                   |
+| Count-in                           | 1             | Bars of clicks before the first bar, from 0 (none) to 4. With it on, a chord change drill counts 3, 2, 1 before it starts.                |
+| Flash on each beat                 | Off           | A light that flashes on each beat, beat one in another color: for noisy rooms.                                                            |
+| Sound                              | Beep          | Beep, Wood block, Rim click, Cowbell, Closed hi-hat, Soft tick, Low drum. Used everywhere the plugin clicks. A new choice plays two bars. |
+| Accent volume                      | 1             | From 0 to 1, a share of the volume. Beats play at 0.7.                                                                                    |
+| Subdivision volume                 | 0.35          | From 0 to 1, a share of the volume.                                                                                                       |
+| Silent bars                        | Off           | Play some bars, then stay silent for some, to check your time.                                                                            |
+| Bars played                        | 3             | With silent bars: bars of clicks, from 1 to 16.                                                                                           |
+| Bars of silence                    | 1             | With silent bars: bars without a click, from 1 to 16.                                                                                     |
+| Chord change drill length          | 60            | Seconds, from 10 to 600.                                                                                                                  |
+| Questions per drill                | 20            | Note, chord and scale drills: questions in one drill, from 1 to 100.                                                                      |
+| Weak spots share                   | 60            | Percent of the questions about your weak spots, from 0 to 100.                                                                            |
+| Right answers to clear a weak spot | 3             | Right answers in a row, each faster than the fast answer, from 1 to 10.                                                                   |
+| Fast answer                        | 2             | Seconds, from 0.5 to 10.                                                                                                                  |
+| Fast answer, ear training          | 4             | Seconds, from 0.5 to 20, for intervals, chords, scales and degrees by ear (naming what you hear takes longer).                            |
+| Guided ear training                | On            | Ear training drills start with two items and add the next one once you know them all. Off: everything you picked at once.                 |
 
 ## Play-along
 
