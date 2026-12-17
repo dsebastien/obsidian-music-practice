@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import type { NoteEvent, NotePlayer } from '@dsebastien/music-notation'
+import { lightPlayer, type NoteEvent, type NotePlayer } from '@dsebastien/music-notation'
 import { createDefaultMetronomeSettings, type MetronomeSettings } from '../domain/metronome'
-import { ClickTrack, clickKindOf } from './click-track'
+import { ClickTrack, clickKindOf, LEAD } from './click-track'
 
 const fake = <T>(value: unknown): T => value as T
 
@@ -64,21 +64,75 @@ const pass: NoteEvent[] = [
     { midi: 81, time: 0.75, duration: 0.05, kind: 'click' }
 ]
 
+/**
+ * An audio context that takes every call and records when each source starts: enough for the
+ * library's light synthesizer to play a pass.
+ */
+function recordingWindow(now: number) {
+    const starts: number[] = []
+    // Any property, any call: another of itself; `start` is recorded.
+    const callable = (): unknown =>
+        new Proxy(() => {}, {
+            get: (_target, prop) => {
+                if (prop === 'then') return undefined
+                if (prop === 'start') return (at: number) => starts.push(at)
+                return callable()
+            },
+            apply: () => callable(),
+            set: () => true
+        })
+    class Context {
+        currentTime = now
+        sampleRate = 48000
+        destination = callable()
+        resume = () => Promise.resolve()
+        createGain = () => callable()
+        createOscillator = () => callable()
+        createPeriodicWave = () => callable()
+        createBufferSource = () => callable()
+        createBiquadFilter = () => callable()
+    }
+    return { win: fake<Window>({ AudioContext: Context, setTimeout: () => 0 }), starts }
+}
+
 describe('ClickTrack: the backing loop click in the metronome sound (#161)', () => {
     it('reads the library click pitches as kinds of click', () => {
         expect(pass.filter((e) => e.kind).map(clickKindOf)).toEqual(['accent', 'beat', 'sub'])
     })
 
+    it('places the clicks where the light synthesizer places its notes: LEAD after the call', () => {
+        const { win, starts } = recordingWindow(7)
+        lightPlayer(win).play([{ midi: 60, time: 0, duration: 0.5 }], {
+            sound: 'piano',
+            volume: 1,
+            effects: { dry: true }
+        })
+        expect(starts.length).toBeGreaterThan(0)
+        expect(Math.min(...starts)).toBeCloseTo(7 + LEAD, 9)
+    })
+
     it('leaves the library click alone with the beep', () => {
         const { track, win, inner, given, played } = harness()
-        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 0.8 })
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 0.8 })
         expect(given[0]).toEqual(pass)
         expect(played).toHaveLength(0)
     })
 
+    it('keeps the library click on a soundfont engine, for every sound', () => {
+        for (const sound of ['woodBlock', 'cowbell', 'lowDrum', 'beep'] as const) {
+            const { track, win, inner, given, played, start } = harness({ sound })
+            const player = track.player(win, inner, false)
+            expect(player).toBe(inner)
+            player.play(pass, { sound: 'guitar', volume: 1 })
+            start()
+            expect(given[0]).toEqual(pass)
+            expect(played).toHaveLength(0)
+        }
+    })
+
     it('takes the clicks out and plays them in the sound, on the grid of the pass', async () => {
         const { track, win, inner, given, played } = harness({ sound: 'woodBlock' })
-        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 0.5 })
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 0.5 })
         await Promise.resolve()
         expect(given[0]).toEqual([{ midi: 40, time: 0, duration: 0.4 }])
         expect(played.map((p) => [p.sound, p.kind, p.at])).toEqual([
@@ -90,20 +144,9 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
         expect(played.map((p) => p.level)).toEqual([0.5, 0.35, 0.175])
     })
 
-    it('waits for a soundfont player to start its notes', () => {
-        const { track, win, inner, played, start, setNow } = harness({ sound: 'cowbell' })
-        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 })
-        expect(played).toHaveLength(0)
-        setNow(3)
-        start()
-        expect(played.map((p) => p.at)).toEqual([3.05, 3.55, 3.8])
-        start()
-        expect(played).toHaveLength(3)
-    })
-
     it('silences its clicks when the pass stops', async () => {
         const { track, win, inner, stopped } = harness({ sound: 'hiHat' })
-        const handle = track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 })
+        const handle = track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 })
         await Promise.resolve()
         handle.stop()
         expect(stopped).toEqual([0, 0, 0])
@@ -111,7 +154,7 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
 
     it('places the clicks once a resting context runs, less the time it took', async () => {
         const { track, win, inner, played, setNow, setClock } = harness({ sound: 'rimClick' })
-        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 })
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 })
         // The context ran again 20 ms later, its clock where it stood.
         setClock(20)
         setNow(2)
@@ -119,9 +162,22 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
         expect(played.map((p) => Math.round(p.at * 1000))).toEqual([2030, 2530, 2780])
     })
 
+    it('drops the clicks whose time passed while the context resumed, and plays the others', async () => {
+        const { track, win, inner, played, setClock } = harness({ sound: 'rimClick' })
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 })
+        // 120 ms to resume: the first click was due 70 ms ago.
+        setClock(120)
+        await Promise.resolve()
+        expect(played.map((p) => [p.kind, Math.round(p.at * 1000)])).toEqual([
+            ['beat', 2430],
+            ['sub', 2680]
+        ])
+        for (const p of played) expect(p.at).toBeGreaterThanOrEqual(2)
+    })
+
     it('plays nothing once stopped before its context runs', async () => {
         const { track, win, inner, played } = harness({ sound: 'rimClick' })
-        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 }).stop()
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 }).stop()
         await Promise.resolve()
         expect(played).toHaveLength(0)
     })
@@ -129,14 +185,14 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
     it('plays a pass of clicks only as the library does (nothing to line them up with)', () => {
         const { track, win, inner, given, played } = harness({ sound: 'hiHat' })
         const clicks = pass.filter((e) => e.kind === 'click')
-        track.player(win, inner, false).play(clicks, { sound: 'guitar', volume: 1 })
+        track.player(win, inner, true).play(clicks, { sound: 'guitar', volume: 1 })
         expect(given[0]).toEqual(clicks)
         expect(played).toHaveLength(0)
     })
 
     it('rests the audio device when asked', () => {
         const { track, win, inner, suspends } = harness({ sound: 'hiHat' })
-        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 })
+        track.player(win, inner, true).play(pass, { sound: 'guitar', volume: 1 })
         track.rest()
         expect(suspends()).toBe(1)
     })

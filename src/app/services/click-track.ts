@@ -1,8 +1,15 @@
 /**
  * The backing loop's click in the metronome's sound (#161). The library plays the loop and asks
- * its player for each pass's notes, the clicks among them (`kind: 'click'`). With any sound but
- * the beep, those clicks are taken out and played here, on this track's audio clock, at the times
- * the pass gives; with the beep the library's own click stays, as before.
+ * its player for each pass's notes, the clicks among them (`kind: 'click'`). On the light
+ * synthesizer, with any sound but the beep, those clicks are taken out and played here, on this
+ * track's audio clock, at the times the pass gives; with the beep the library's own click stays.
+ *
+ * On a soundfont engine the library's click stays for every sound: nothing there says when the
+ * pass's notes are heard. alphaTab's player reports its start in a microtask after it takes the
+ * notes, before its synthesizer has filled its output buffer (500 ms by default); when alphaTab
+ * cannot load, its fallback reports it once the first note is heard, after the output delay. A
+ * click placed from either is off by an amount nobody knows. A click hook in the library (music-notation#212) will let the loop play its own clicks
+ * in the metronome's sound on every engine.
  */
 import type { NoteEvent, NotePlayer, PlayHandle } from '@dsebastien/music-notation'
 import { clickLevel, type MetronomeSettings, type TickKind } from '../domain/metronome'
@@ -12,8 +19,11 @@ import { playClick } from './click-sound'
 export const clickKindOf = (event: NoteEvent): TickKind =>
     event.midi >= 88 ? 'accent' : event.midi >= 84 ? 'beat' : 'sub'
 
-/** Seconds from the play call to the first note, as the library's players schedule it. */
-const LEAD = 0.05
+/**
+ * Seconds from the play call to the first note, as the library's light synthesizer schedules it
+ * (`ctx.currentTime + 0.05` in its `lightPlayer`).
+ */
+export const LEAD = 0.05
 
 type AudioWindow = Window & { AudioContext?: typeof AudioContext }
 
@@ -27,11 +37,12 @@ export class ClickTrack {
     ) {}
 
     /**
-     * `inner` with the clicks in the metronome's sound. `waitForStart`: the clicks start when
-     * `inner` says its notes start (a soundfont player that may load first); else at once, with
-     * the lead the library's light player takes.
+     * `inner` with the clicks in the metronome's sound when `light` (the library's light
+     * synthesizer, which places its notes `LEAD` after the play call); any other engine plays the
+     * pass as it is, with the library's click.
      */
-    player(win: Window, inner: NotePlayer, waitForStart: boolean): NotePlayer {
+    player(win: Window, inner: NotePlayer, light: boolean): NotePlayer {
+        if (!light) return inner
         return {
             get reportsStart() {
                 return inner.reportsStart
@@ -45,15 +56,20 @@ export class ClickTrack {
                 if (!context || !clicks.length || !notes.length) return inner.play(events, options)
                 const nodes: AudioScheduledSourceNode[] = []
                 let stopped = false
-                let scheduled = false
                 const called = win.performance.now()
-                /** `late`: seconds since the notes were scheduled (a context that had to resume). */
-                const schedule = (late = 0): void => {
-                    if (stopped || scheduled) return
-                    scheduled = true
-                    const base = context.currentTime + LEAD - late
+                // A resting context's clock stands still until it runs again: the clicks are placed
+                // once it runs, less the time that took, so they stay with the notes. A click whose
+                // time has passed by then (a context slow to resume) is dropped, never played late
+                // together with the others.
+                const schedule = (): void => {
+                    if (stopped) return
+                    const late = Math.max(0, (win.performance.now() - called) / 1000)
+                    const now = context.currentTime
+                    const base = now + LEAD - late
                     const levels = { ...settings, volume: options.volume }
                     for (const e of clicks) {
+                        const at = base + e.time
+                        if (at < now) continue
                         const kind = clickKindOf(e)
                         nodes.push(
                             ...this.play(
@@ -61,27 +77,15 @@ export class ClickTrack {
                                 context.destination,
                                 settings.sound,
                                 kind,
-                                base + e.time,
+                                at,
                                 clickLevel(levels, kind)
                             )
                         )
                     }
                 }
-                // A resting context's clock stands still until it runs again: the clicks are placed
-                // once it runs, less the time that took, so they stay with the notes.
                 const resumed = context.resume()
-                const handle = inner.play(notes, {
-                    ...options,
-                    onStart: () => {
-                        if (waitForStart) schedule()
-                        options.onStart?.()
-                    }
-                })
-                if (!waitForStart) {
-                    const late = (): void =>
-                        schedule(Math.max(0, (win.performance.now() - called) / 1000))
-                    void resumed.then(late, late)
-                } else void resumed.catch(() => {})
+                const handle = inner.play(notes, options)
+                void resumed.then(schedule, schedule)
                 return {
                     stop: () => {
                         stopped = true

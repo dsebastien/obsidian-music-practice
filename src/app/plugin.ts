@@ -914,12 +914,12 @@ export class MusicPracticePlugin extends Plugin {
     }
 
     /**
-     * The backing loop's player (#161): the engine's, with its click in the metronome's sound. A
-     * soundfont player may load first: its clicks wait for its notes to start.
+     * The backing loop's player (#161): the engine's. On the light synthesizer its click is in the
+     * metronome's sound; a soundfont engine keeps the library's click (`ClickTrack`).
      */
     private backingPlayer(win: Window, sourcePath: string): NotePlayer {
         const { player, light } = this.chosenPlayer(win, sourcePath)
-        return this.backingClicks.player(win, player, !light)
+        return this.backingClicks.player(win, player, light)
     }
 
     /**
