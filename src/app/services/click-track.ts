@@ -46,10 +46,12 @@ export class ClickTrack {
                 const nodes: AudioScheduledSourceNode[] = []
                 let stopped = false
                 let scheduled = false
-                const schedule = (): void => {
+                const called = win.performance.now()
+                /** `late`: seconds since the notes were scheduled (a context that had to resume). */
+                const schedule = (late = 0): void => {
                     if (stopped || scheduled) return
                     scheduled = true
-                    const base = context.currentTime + LEAD
+                    const base = context.currentTime + LEAD - late
                     const levels = { ...settings, volume: options.volume }
                     for (const e of clicks) {
                         const kind = clickKindOf(e)
@@ -65,7 +67,9 @@ export class ClickTrack {
                         )
                     }
                 }
-                context.resume().catch(() => {})
+                // A resting context's clock stands still until it runs again: the clicks are placed
+                // once it runs, less the time that took, so they stay with the notes.
+                const resumed = context.resume()
                 const handle = inner.play(notes, {
                     ...options,
                     onStart: () => {
@@ -73,7 +77,11 @@ export class ClickTrack {
                         options.onStart?.()
                     }
                 })
-                if (!waitForStart) schedule()
+                if (!waitForStart) {
+                    const late = (): void =>
+                        schedule(Math.max(0, (win.performance.now() - called) / 1000))
+                    void resumed.then(late, late)
+                } else void resumed.catch(() => {})
                 return {
                     stop: () => {
                         stopped = true

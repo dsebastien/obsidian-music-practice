@@ -23,7 +23,8 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         }
         close = () => Promise.resolve()
     }
-    const win = fake<Window>({ AudioContext: FakeContext })
+    let clock = 0
+    const win = fake<Window>({ AudioContext: FakeContext, performance: { now: () => clock } })
     const track = new ClickTrack(
         () => config,
         (_context, _destination, sound, kind, at, level) => {
@@ -51,6 +52,7 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         config,
         start: () => start?.(),
         setNow: (t: number) => (now = t),
+        setClock: (ms: number) => (clock = ms),
         suspends: () => suspends
     }
 }
@@ -74,9 +76,10 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
         expect(played).toHaveLength(0)
     })
 
-    it('takes the clicks out and plays them in the sound, on the grid of the pass', () => {
+    it('takes the clicks out and plays them in the sound, on the grid of the pass', async () => {
         const { track, win, inner, given, played } = harness({ sound: 'woodBlock' })
         track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 0.5 })
+        await Promise.resolve()
         expect(given[0]).toEqual([{ midi: 40, time: 0, duration: 0.4 }])
         expect(played.map((p) => [p.sound, p.kind, p.at])).toEqual([
             ['woodBlock', 'accent', 2.05],
@@ -98,11 +101,29 @@ describe('ClickTrack: the backing loop click in the metronome sound (#161)', () 
         expect(played).toHaveLength(3)
     })
 
-    it('silences its clicks when the pass stops', () => {
+    it('silences its clicks when the pass stops', async () => {
         const { track, win, inner, stopped } = harness({ sound: 'hiHat' })
         const handle = track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 })
+        await Promise.resolve()
         handle.stop()
         expect(stopped).toEqual([0, 0, 0])
+    })
+
+    it('places the clicks once a resting context runs, less the time it took', async () => {
+        const { track, win, inner, played, setNow, setClock } = harness({ sound: 'rimClick' })
+        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 })
+        // The context ran again 20 ms later, its clock where it stood.
+        setClock(20)
+        setNow(2)
+        await Promise.resolve()
+        expect(played.map((p) => Math.round(p.at * 1000))).toEqual([2030, 2530, 2780])
+    })
+
+    it('plays nothing once stopped before its context runs', async () => {
+        const { track, win, inner, played } = harness({ sound: 'rimClick' })
+        track.player(win, inner, false).play(pass, { sound: 'guitar', volume: 1 }).stop()
+        await Promise.resolve()
+        expect(played).toHaveLength(0)
     })
 
     it('plays a pass of clicks only as the library does (nothing to line them up with)', () => {

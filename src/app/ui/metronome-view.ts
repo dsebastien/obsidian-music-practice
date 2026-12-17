@@ -40,6 +40,12 @@ export function renderMetronome(
     deps: MetronomeViewDeps
 ): () => void {
     const el = container.createDiv({ cls: 'mp-metronome' })
+    // A change made here shows at once, also while the metronome is stopped (#161).
+    const saveAndShow = (change: Partial<MetronomeSettings>): Promise<void> =>
+        deps.saveSettings(change).then(() => {
+            lastControls = ''
+            update()
+        })
     const itemEl = el.createDiv({ cls: 'mp-metronome-item' })
 
     const tempo = el.createDiv({ cls: 'mp-metronome-tempo' })
@@ -70,7 +76,7 @@ export function renderMetronome(
         const beatsPerBar = metronome.meterNow().beatsPerBar
         const accents = deps.settings().accents
         const mark = nextMark(accentsFor(accents, beatsPerBar)[index] ?? 'beat')
-        void deps.saveSettings({ accents: withMark(accents, beatsPerBar, index, mark) })
+        void saveAndShow({ accents: withMark(accents, beatsPerBar, index, mark) })
     }
     // Left and right move between the beats, as in a toolbar.
     beats.addEventListener('keydown', (event) => {
@@ -104,7 +110,7 @@ export function renderMetronome(
     for (const sound of CLICK_SOUNDS)
         soundSelect.createEl('option', { text: clickSoundName(sound), value: sound })
     soundSelect.addEventListener('change', () => {
-        if (isClickSound(soundSelect.value)) void deps.saveSettings({ sound: soundSelect.value })
+        if (isClickSound(soundSelect.value)) void saveAndShow({ sound: soundSelect.value })
     })
     const beatsField = options.createEl('label', {
         cls: 'mp-field',
@@ -158,7 +164,7 @@ export function renderMetronome(
     const gapLabel = gap.createEl('label', { cls: 'mp-check' })
     const gapBox = gapLabel.createEl('input', { type: 'checkbox' })
     gapLabel.appendText(` ${t('metronome.silentBars')}`)
-    gapBox.addEventListener('change', () => void deps.saveSettings({ silentBars: gapBox.checked }))
+    gapBox.addEventListener('change', () => void saveAndShow({ silentBars: gapBox.checked }))
     const barsInput = (text: string, key: 'playBars' | 'muteBars'): HTMLInputElement => {
         const field = gap.createEl('label', { cls: 'mp-field', text })
         const input = field.createEl('input', {
@@ -168,8 +174,7 @@ export function renderMetronome(
         })
         input.addEventListener('change', () => {
             const n = Number(input.value)
-            if (Number.isInteger(n) && n >= 1 && n <= MAX_GAP_BARS)
-                void deps.saveSettings({ [key]: n })
+            if (Number.isInteger(n) && n >= 1 && n <= MAX_GAP_BARS) void saveAndShow({ [key]: n })
             else input.value = String(deps.settings()[key])
         })
         return input
