@@ -81,12 +81,14 @@ class El {
 }
 
 /** A drawn tab block in its container: the library's element, its bar, its view control. */
-function drawnBlock(views = true) {
+function drawnBlock(views = true, settings = false) {
     const container = new El('div')
     const el = container.createDiv({ cls: 'mn-tab' })
     el.createDiv({ cls: 'mn-tab-surface' })
     const bar = el.createDiv({ cls: 'mn-play mn-tab-bar' })
     bar.createEl('button', { text: 'Play' })
+    // music-notation 0.28.0: the Settings button, whose panel holds the view control.
+    if (settings) bar.createEl('button', { cls: 'mn-settings-button mn-tab-settings' })
     if (views) {
         const group = bar.createSpan({ cls: 'mn-tab-views' })
         for (const text of ['Tab', 'Score', 'Both']) group.createEl('button', { text })
@@ -175,6 +177,34 @@ describe('textTabView (#84)', () => {
         events.length = 0
         v.show(true)
         expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
+    })
+
+    it('gives the focus to the bar after Show as tab: Settings, else Text (#165)', () => {
+        // Show as tab hides itself: the focus would fall to the page body.
+        const { el, bar } = drawnBlock(true, true)
+        view(el)
+        bar.find('mp-tab-show-text').click()
+        events.length = 0
+        el.parentElement!.find('mp-tab-show-tab').click()
+        expect(events).toEqual([
+            'show mn-tab',
+            'focus mn-settings-button mn-tab-settings',
+            'hide mp-tab-text'
+        ])
+        // A bar without Settings (drums, or an older library): Text, in the bar.
+        const drums = drawnBlock(false)
+        view(drums.el)
+        drums.bar.find('mp-tab-show-text').click()
+        events.length = 0
+        drums.el.parentElement!.find('mp-tab-show-tab').click()
+        expect(events).toEqual(['show mn-tab', 'focus mp-tab-show-text', 'hide mp-tab-text'])
+        // Shown from the plugin: the focus stays where it is.
+        const again = drawnBlock(true, true)
+        const v = view(again.el)
+        v.show(true)
+        events.length = 0
+        v.show(false)
+        expect(events).toEqual(['show mn-tab', 'hide mp-tab-text'])
     })
 
     it("shows the text with no way back when alphaTab couldn't draw it", () => {

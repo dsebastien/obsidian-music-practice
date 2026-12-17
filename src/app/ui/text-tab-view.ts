@@ -53,26 +53,39 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
     const actions = panel.createDiv({ cls: 'mp-tab-actions' })
     let showingText = false
     let showTab: HTMLElement | null = null
+    let showText: HTMLElement | null = null
+    const bar = options.drawn ? el.querySelector<HTMLElement>('.mn-tab-bar') : null
     /**
-     * `focus`: from **Text**, which is in the library's settings panel, inside the drawing. The
-     * focus goes to **Show as tab** before the drawing hides: a hidden button would keep it out of
-     * reach of the keys, and the panel closes when the focus leaves it.
+     * `focus`: from a click on **Text** or **Show as tab**, which hide themselves. The focus goes
+     * to a control that shows before the one that had it hides: a hidden button would keep it out
+     * of reach of the keys (and the library's settings panel closes when the focus leaves it).
+     * **Text** gives it to **Show as tab**; **Show as tab** to the bar's Settings button (#165),
+     * else to **Text** (a bar without Settings: drums).
      */
     const show = (text: boolean, focus = false) => {
         showingText = text
-        panel.toggle(text)
-        if (text && focus) showTab?.focus({ preventScroll: true })
-        el.toggle(!text)
+        if (text) panel.toggle(true)
+        else el.toggle(true)
+        if (focus) {
+            const target = text
+                ? showTab
+                : (bar?.querySelector<HTMLElement>('.mn-settings-button') ?? showText)
+            target?.focus({ preventScroll: true })
+        }
+        if (text) el.toggle(false)
+        else panel.toggle(false)
         options.onShow?.(text)
     }
     if (options.drawn)
-        showTab = button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () => show(false))
+        showTab = button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () =>
+            show(false, true)
+        )
     const edit = options.edit
     if (edit) button(actions, 'mp-tab-convert', t('texttab.editAlphaTex'), edit)
 
-    const bar = options.drawn ? el.querySelector<HTMLElement>('.mn-tab-bar') : null
     if (bar) {
         const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true, true))
+        showText = text
         text.title = t('texttab.textTitle')
         // With the views (Tab, Score, Both, Text), before Keep this view: in the settings panel
         // since music-notation 0.28.0.
