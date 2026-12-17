@@ -86,7 +86,7 @@ A chord chart with its chord diagrams, lighting the chord that plays:
 - **Sound pack**: better instrument sounds, as an optional download of 14.9 MB in **Settings → Playback**. Diagrams, patterns, progressions, charts, tabs and scores then play with it; without it, the built-in soundfont plays, offline (see [Network use](#network-use)).
 - **Four guitars**: a steel-string acoustic, a nylon-string classical, a clean electric or an overdriven electric guitar plays the diagrams, patterns, progressions and charts. Pick one in **Settings → Playback**, for one note with its `guitar_sound` property (a classical piece on nylon), for one block with a `guitar:` line, or while you play, in the **Sound** menu of the block's bar.
 - **A room and an amplifier**: everything plays in a light room, and a hard strum isn't cut flat. Set the room or turn it off in **Settings → Playback**, and add an amplifier to the two electric guitars there.
-- **Imports**: Guitar Pro, MusicXML, Capella and ChordPro files, plus pasted text tabs (drum tabs too) and chord sheets. A text tab already in a note shows as tablature you can play, and **Edit as alphaTex** turns it into alphaTex. **Tab**, **Score** and **Both** in the player bar change the view.
+- **Imports**: Guitar Pro, MusicXML, Capella and ChordPro files, plus pasted text tabs (drum tabs too) and chord sheets. A text tab already in a note shows as tablature you can play, and **Edit as alphaTex** turns it into alphaTex. **Tab**, **Score** and **Both**, in the Settings panel of the player bar, change the view.
 
 ![A two-bar guitar part shown as notation over tablature, with the player bar and its Tab, Score and Both buttons](docs/images/tab.png)
 
