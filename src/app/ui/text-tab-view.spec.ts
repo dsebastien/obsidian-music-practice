@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import { textTabView } from './text-tab-view'
 
+/** What happened to the elements, in order: shown, hidden, focused. */
+const events: string[] = []
+
 /** An element with the Obsidian helpers the view uses (no DOM in these tests). */
 class El {
     children: El[] = []
@@ -60,6 +63,10 @@ class El {
     }
     toggle(show: boolean): void {
         this.shown = show
+        events.push(`${show ? 'show' : 'hide'} ${this.cls}`)
+    }
+    focus(): void {
+        events.push(`focus ${this.cls}`)
     }
     addEventListener(type: string, listener: (event: unknown) => void): void {
         ;(this.listeners[type] ??= []).push(listener)
@@ -152,6 +159,22 @@ describe('textTabView (#84)', () => {
         expect(shown).toEqual([true, false])
         v.remove()
         expect(container.children).toEqual([el])
+    })
+
+    it('moves the focus from Text to Show as tab before the drawing hides', () => {
+        // Text sits in the library's settings panel, inside the drawing: hidden with it, it
+        // would keep a focus that no key can reach, and the panel would stay open.
+        const { el, bar } = drawnBlock()
+        view(el)
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual(['show mp-tab-text', 'focus mp-tab-show-tab', 'hide mn-tab'])
+        // Shown from the plugin (the text was showing before a redraw): the focus stays.
+        const again = drawnBlock()
+        const v = view(again.el)
+        events.length = 0
+        v.show(true)
+        expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
     })
 
     it("shows the text with no way back when alphaTab couldn't draw it", () => {

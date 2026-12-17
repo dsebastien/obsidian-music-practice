@@ -52,21 +52,30 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
         .createEl('code', { cls: `language-${options.language}`, text: options.text })
     const actions = panel.createDiv({ cls: 'mp-tab-actions' })
     let showingText = false
-    const show = (text: boolean) => {
+    let showTab: HTMLElement | null = null
+    /**
+     * `focus`: from **Text**, which is in the library's settings panel, inside the drawing. The
+     * focus goes to **Show as tab** before the drawing hides: a hidden button would keep it out of
+     * reach of the keys, and the panel closes when the focus leaves it.
+     */
+    const show = (text: boolean, focus = false) => {
         showingText = text
         panel.toggle(text)
+        if (text && focus) showTab?.focus({ preventScroll: true })
         el.toggle(!text)
         options.onShow?.(text)
     }
-    if (options.drawn) button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () => show(false))
+    if (options.drawn)
+        showTab = button(actions, 'mp-tab-show-tab', t('texttab.showAsTab'), () => show(false))
     const edit = options.edit
     if (edit) button(actions, 'mp-tab-convert', t('texttab.editAlphaTex'), edit)
 
     const bar = options.drawn ? el.querySelector<HTMLElement>('.mn-tab-bar') : null
     if (bar) {
-        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true))
+        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true, true))
         text.title = t('texttab.textTitle')
-        // With the views (Tab, Score, Both, Text), before Keep this view: they wrap together.
+        // With the views (Tab, Score, Both, Text), before Keep this view: in the settings panel
+        // since music-notation 0.28.0.
         const views = bar.querySelector('.mn-tab-views')
         views?.insertBefore(text, views.querySelector('.mn-tab-keep'))
         bar.createSpan({ cls: 'mp-tab-guessed', text: t('texttab.guessed') })
