@@ -12,6 +12,8 @@ interface Tone {
     /** The pitch it falls to over the first half of the decay (a drum), when given. */
     to?: number
     gain: number
+    /** Seconds to silence, when shorter than the voice's (a drum's knock over its body). */
+    decay?: number
 }
 
 /** A burst of noise through a filter: the attack of a stick, the body of a hi-hat. */
@@ -39,8 +41,19 @@ export interface Voice {
 
 type Kinds = Readonly<Record<TickKind, Voice>>
 
-const tone = (frequency: number, gain = 1, type: OscillatorType = 'sine', to?: number): Tone =>
-    to === undefined ? { type, frequency, gain } : { type, frequency, gain, to }
+const tone = (
+    frequency: number,
+    gain = 1,
+    type: OscillatorType = 'sine',
+    to?: number,
+    decay?: number
+): Tone => ({
+    type,
+    frequency,
+    gain,
+    ...(to === undefined ? {} : { to }),
+    ...(decay === undefined ? {} : { decay })
+})
 
 /** A wood block: two modes of a hollow block, high for the accent, low for the beat. */
 const block = (frequency: number, decay: number, gain: number): Voice => ({
@@ -53,10 +66,10 @@ const block = (frequency: number, decay: number, gain: number): Voice => ({
 
 /** A rim click (side stick): a sharp band of noise and a short knock of the drum's body. */
 const rim = (band: number, body: number, gain: number): Voice => ({
-    tones: [tone(body, 0.5, 'triangle')],
-    noise: { filter: 'bandpass', frequency: band, q: 3, gain: 1 },
+    tones: [tone(body, 0.8, 'triangle')],
+    noise: { filter: 'bandpass', frequency: band, q: 3, gain: 1, decay: 0.04 },
     attack: 0.0005,
-    decay: 0.035,
+    decay: 0.06,
     gain
 })
 
@@ -78,18 +91,35 @@ const hat = (cutoff: number, decay: number, gain: number): Voice => ({
     gain
 })
 
-/** A mechanical metronome's tick: a short resonant knock; the accent adds its bell. */
+/**
+ * A mechanical metronome's tick: a short resonant knock, the ring of its case under it; the
+ * accent and the count-in ring a bell instead.
+ */
 const tick = (frequency: number, gain: number, bell?: number): Voice => ({
-    tones: bell ? [tone(bell, 0.6)] : [],
+    tones: bell ? [tone(bell, 0.6)] : [tone(frequency, 0.5)],
     noise: { filter: 'bandpass', frequency, q: 8, gain: 1.6, decay: 0.012 },
     attack: 0.0005,
-    decay: bell ? 0.22 : 0.02,
+    decay: bell ? 0.22 : 0.05,
     gain
 })
 
-/** A low drum: a sine whose pitch falls, with a short knock for the attack. */
-const drum = (from: number, to: number, decay: number, gain: number): Voice => ({
-    tones: [tone(from, 1, 'sine', to)],
+/**
+ * A low drum: a sine whose pitch falls, a shorter shell tone between 300 and 600 Hz (what a
+ * laptop or a phone plays of it, and what tells the accent from the beat there), and a short
+ * knock for the attack.
+ */
+const drum = (
+    from: number,
+    to: number,
+    decay: number,
+    shell: number,
+    shellGain: number,
+    gain: number
+): Voice => ({
+    tones: [
+        tone(from, 1, 'sine', to),
+        tone(shell, shellGain, 'sine', shell * 0.85, Math.min(decay, 0.1))
+    ],
     noise: { filter: 'lowpass', frequency: 1200, q: 0.7, gain: 0.15, decay: 0.006 },
     attack: 0.002,
     decay,
@@ -103,40 +133,40 @@ const drum = (from: number, to: number, decay: number, gain: number): Voice => (
  */
 export const VOICES: Readonly<Record<Exclude<ClickSound, 'beep'>, Kinds>> = {
     woodBlock: {
-        accent: block(1200, 0.07, 0.9),
-        beat: block(850, 0.06, 0.9),
-        sub: block(600, 0.04, 0.9),
-        count: block(1500, 0.07, 0.9)
+        accent: block(1200, 0.07, 0.62),
+        beat: block(850, 0.06, 0.68),
+        sub: block(600, 0.05, 0.72),
+        count: block(1500, 0.07, 0.63)
     },
     rimClick: {
-        accent: rim(2600, 520, 1.1),
-        beat: rim(1900, 400, 1.1),
-        sub: rim(1300, 300, 1.1),
-        count: rim(3300, 640, 1.1)
+        accent: rim(2600, 520, 1.06),
+        beat: rim(1900, 400, 1.05),
+        sub: rim(1300, 300, 1.04),
+        count: rim(3300, 640, 1.08)
     },
     cowbell: {
-        accent: bell(680, 0.25, 0.5),
-        beat: bell(540, 0.18, 0.5),
-        sub: bell(430, 0.1, 0.5),
-        count: bell(800, 0.25, 0.5)
+        accent: bell(680, 0.25, 0.73),
+        beat: bell(540, 0.18, 0.84),
+        sub: bell(430, 0.1, 1.16),
+        count: bell(800, 0.25, 0.72)
     },
     hiHat: {
-        accent: hat(5500, 0.09, 0.8),
-        beat: hat(7500, 0.05, 0.8),
-        sub: hat(10000, 0.03, 0.8),
-        count: hat(4500, 0.09, 0.8)
+        accent: hat(5500, 0.12, 0.63),
+        beat: hat(7500, 0.1, 0.71),
+        sub: hat(9500, 0.1, 0.6),
+        count: hat(4500, 0.12, 0.63)
     },
     softTick: {
-        accent: tick(3200, 0.7, 2093),
-        beat: tick(2400, 0.7),
-        sub: tick(1700, 0.7),
-        count: tick(4000, 0.7, 2637)
+        accent: tick(3200, 0.61, 2093),
+        beat: tick(2400, 1.54),
+        sub: tick(1700, 1.48),
+        count: tick(4000, 0.61, 2637)
     },
     lowDrum: {
-        accent: drum(120, 50, 0.25, 1.4),
-        beat: drum(180, 90, 0.18, 1.4),
-        sub: drum(260, 160, 0.1, 1.4),
-        count: drum(220, 110, 0.18, 1.4)
+        accent: drum(120, 50, 0.25, 360, 1.2, 0.29),
+        beat: drum(180, 90, 0.18, 560, 1.2, 0.3),
+        sub: drum(260, 160, 0.1, 600, 0.5, 0.49),
+        count: drum(220, 110, 0.18, 440, 1.2, 0.32)
     }
 }
 
@@ -225,11 +255,13 @@ function voice(
     for (const t of v.tones) {
         const oscillator = context.createOscillator()
         oscillator.type = t.type
+        // Both: Chromium plays the default 440 Hz until a little after an event at the start time.
+        oscillator.frequency.value = t.frequency
         oscillator.frequency.setValueAtTime(t.frequency, at)
         if (t.to !== undefined)
             oscillator.frequency.exponentialRampToValueAtTime(t.to, at + v.decay / 2)
         const env = context.createGain()
-        envelope(env.gain, at, level * t.gain, v.attack, v.decay)
+        envelope(env.gain, at, level * t.gain, v.attack, t.decay ?? v.decay)
         oscillator.connect(env).connect(tones)
         oscillator.start(at)
         oscillator.stop(end)

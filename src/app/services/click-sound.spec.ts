@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'bun:test'
-import { CLICK_SOUNDS, type TickKind } from '../domain/metronome'
+import {
+    CLICK_SOUNDS,
+    clickLevel,
+    createDefaultMetronomeSettings,
+    tickKind,
+    type ClickSound,
+    type TickKind
+} from '../domain/metronome'
 import { BEEP_FREQUENCY, LONGEST_CLICK, playClick, VOICES } from './click-sound'
+import { peakOf, RenderContext, rmsOf, spectrumOf } from './click-render.fixture'
 
 const fake = <T>(value: unknown): T => value as T
 
@@ -157,4 +165,130 @@ describe('every other sound (#161)', () => {
             loud.forEach((p, i) => expect(p).toBeGreaterThan(soft[i]!))
         })
     }
+})
+
+// Measured: the clicks rendered offline by `click-render.fixture.ts`, which gives Chrome's own
+// numbers (peak, RMS, spectrum) to the third decimal for these voices.
+const RATE = 48000
+const AT = 0.01
+const MAX = { volume: 1, accentVolume: 1, subVolume: 1 }
+const DEFAULTS = createDefaultMetronomeSettings()
+/** Under full scale, with a margin (about 0.9 dB). */
+const CEILING = 0.9
+const dB = (a: number, b: number): number => 20 * Math.log10(a / b)
+
+/** One click alone at `level`: its samples from its start. */
+function rendered(sound: ClickSound, kind: TickKind, level: number): Float32Array {
+    const context = new RenderContext(RATE)
+    playClick(fake(context), fake(context.destination), sound, kind, AT, level)
+    return context.render(0.5).subarray(Math.ceil(AT * RATE))
+}
+
+/** Loudness: the RMS of the click's first 50 ms (what the review measured). */
+const loudness = (sound: ClickSound, kind: TickKind, level: number): number =>
+    rmsOf(rendered(sound, kind, level), 0, 0.05 * RATE)
+
+/** The click's spectrum over its first 8192 samples (170 ms). */
+const spectrum = (sound: ClickSound, kind: TickKind, level: number): [number, number][] =>
+    spectrumOf(rendered(sound, kind, level), 0, 8192, RATE)
+
+const energy = (bins: [number, number][], from = 0): number =>
+    bins.filter(([hz]) => hz >= from).reduce((sum, [, power]) => sum + power, 0)
+
+describe('click levels and peaks (#161, measured)', () => {
+    const sounds = CLICK_SOUNDS.filter((s) => s !== 'beep')
+
+    it("the renderer gives Chrome's numbers (OfflineAudioContext) for the beep's beat", () => {
+        const level = clickLevel(MAX, 'beat')
+        expect(peakOf(rendered('beep', 'beat', level))).toBeCloseTo(0.694, 3)
+        expect(loudness('beep', 'beat', level)).toBeCloseTo(0.1185, 4)
+    })
+
+    it('the beep still peaks under full scale at the maximum settings', () => {
+        for (const kind of KINDS)
+            expect(peakOf(rendered('beep', kind, clickLevel(MAX, kind)))).toBeLessThan(1)
+    })
+
+    for (const sound of sounds) {
+        it(`${sound}: every kind peaks under ${CEILING} at the maximum settings`, () => {
+            for (const kind of KINDS)
+                expect(peakOf(rendered(sound, kind, clickLevel(MAX, kind)))).toBeLessThan(CEILING)
+        })
+
+        it(`${sound}: its beat is within 3 dB of the beep's beat`, () => {
+            const level = clickLevel(DEFAULTS, 'beat')
+            const gap = dB(loudness(sound, 'beat', level), loudness('beep', 'beat', level))
+            expect(Math.abs(gap)).toBeLessThanOrEqual(3)
+        })
+
+        it(`${sound}: accent, beat and subdivision step as the beep's do (within 2 dB), clearly`, () => {
+            const step = (s: ClickSound, upper: TickKind, lower: TickKind): number =>
+                dB(
+                    loudness(s, upper, clickLevel(DEFAULTS, upper)),
+                    loudness(s, lower, clickLevel(DEFAULTS, lower))
+                )
+            for (const [upper, lower] of [
+                ['accent', 'beat'],
+                ['beat', 'sub']
+            ] as const) {
+                const own = step(sound, upper, lower)
+                expect(Math.abs(own - step('beep', upper, lower))).toBeLessThanOrEqual(2)
+                expect(own).toBeGreaterThanOrEqual(1.5)
+            }
+            // The count-in as loud as the beep's, within 3 dB.
+            const level = clickLevel(DEFAULTS, 'count')
+            expect(
+                Math.abs(dB(loudness(sound, 'count', level), loudness('beep', 'count', level)))
+            ).toBeLessThanOrEqual(3)
+        })
+
+        it(`${sound}: a dense run (300 BPM in sixteenths, maximum settings) stays under ${CEILING}`, () => {
+            // Tails overlap: a click every 50 ms, after a bar of count-in.
+            const context = new RenderContext(RATE)
+            const beat = 60 / 300
+            let at = 0.05
+            for (let n = 0; n < 4; n++, at += beat) {
+                const kind: TickKind = n ? 'beat' : 'count'
+                playClick(
+                    fake(context),
+                    fake(context.destination),
+                    sound,
+                    kind,
+                    at,
+                    clickLevel(MAX, kind)
+                )
+            }
+            for (let n = 0; at < 6; n++, at += beat / 4) {
+                const kind = tickKind(n, 4, 4)
+                playClick(
+                    fake(context),
+                    fake(context.destination),
+                    sound,
+                    kind,
+                    at,
+                    clickLevel(MAX, kind)
+                )
+            }
+            expect(peakOf(context.render(6.5))).toBeLessThan(CEILING)
+        })
+    }
+
+    it('lowDrum: the accent and the beat are heard on small speakers, and differ there', () => {
+        const above = (kind: TickKind) => {
+            const bins = spectrum('lowDrum', kind, clickLevel(DEFAULTS, kind))
+            const high = bins.filter(([hz]) => hz >= 200 && hz <= 1000)
+            const main = high.reduce((best, bin) => (bin[1] > best[1] ? bin : best))[0]
+            return { share: energy(bins, 200) / energy(bins), power: energy(bins, 200), main }
+        }
+        const accent = above('accent')
+        const beat = above('beat')
+        // At least a third of the energy above 200 Hz (it was 1 % and 6 %).
+        expect(accent.share).toBeGreaterThanOrEqual(1 / 3)
+        expect(beat.share).toBeGreaterThanOrEqual(1 / 3)
+        // There, a pitch apart (at least a major third) and the accent louder.
+        expect(Math.max(accent.main, beat.main) / Math.min(accent.main, beat.main)).toBeGreaterThan(
+            1.25
+        )
+        expect(dB(Math.sqrt(accent.power), Math.sqrt(beat.power))).toBeGreaterThanOrEqual(1.5)
+    })
 })
