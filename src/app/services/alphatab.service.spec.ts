@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { AlphaTabRuntime, versionOf } from './alphatab.service'
+import { AlphaTabRuntime, SCRIPT_URL_KEEP_MS, versionOf } from './alphatab.service'
 import { ALPHATAB_VERSION } from '@dsebastien/music-notation/tab'
-import { WORKER_LOAD_MS } from './tab-drop'
 import pkg from '../../../package.json'
 import type { AlphaTabWindow, RuntimeDeps } from './alphatab.service'
 import type { AlphaTabModule } from '@dsebastien/music-notation/tab'
@@ -179,9 +178,9 @@ describe('AlphaTabRuntime', () => {
         expect(tags[0]!.removed).toBe(true)
         expect(win.alphaTab).toBeUndefined()
         expect(runtime.loadedWindows()).toEqual([])
-        // The blob URL goes once the workers started just before had time to load it (#165).
+        // The blob URL goes once the tabs dropped then are destroyed (#165).
         expect(revoked).toEqual([])
-        expect(fake.later.map((step) => step.ms)).toEqual([WORKER_LOAD_MS])
+        expect(fake.later.map((step) => step.ms)).toEqual([SCRIPT_URL_KEEP_MS])
         fake.later[0]!.run()
         expect(revoked).toEqual(['blob:1'])
     })

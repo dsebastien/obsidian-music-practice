@@ -10,8 +10,16 @@ import {
 import type { AlphaTabModule, SoundfontPlayer, TabAssets } from '@dsebastien/music-notation/tab'
 import { lightPlayer } from '@dsebastien/music-notation'
 import type { InstrumentSource, NotePlayer } from '@dsebastien/music-notation'
-import { WORKER_LOAD_MS, later } from './tab-drop'
+import { DROP_LIMIT_MS, later } from './tab-drop'
 import type { Later } from './tab-drop'
+
+/**
+ * How long a window's blob URL stays after the window is freed (#165): the render workers of the
+ * tabs dropped then may still load alphaTab from it, and a URL revoked during that load makes
+ * Chromium log "Uncaught NetworkError ... importScripts". Each of those tabs is destroyed by
+ * DROP_LIMIT_MS at the latest (`dropTab`); a second more for timers that run late.
+ */
+export const SCRIPT_URL_KEEP_MS = DROP_LIMIT_MS + 1000
 
 export type AlphaTabWindow = Window & { alphaTab?: AlphaTabModule }
 
@@ -269,8 +277,8 @@ export class AlphaTabRuntime {
 
     /**
      * Frees what this window holds: the hidden player, the blob URL, the alphaTab it loaded. The
-     * URL goes last, once the workers that tabs started just before may have loaded it (#165):
-     * revoked during that load, it makes each of them log an error.
+     * URL goes last, once the tabs dropped then are destroyed (`SCRIPT_URL_KEEP_MS`, #165): a URL
+     * revoked while their workers load it makes each of them log an error.
      */
     release(win: AlphaTabWindow): void {
         this.released.add(win)
@@ -290,7 +298,7 @@ export class AlphaTabRuntime {
         if (url)
             this.deps.later(
                 () => attempt(() => webOf(win).URL.revokeObjectURL(url)),
-                WORKER_LOAD_MS
+                SCRIPT_URL_KEEP_MS
             )
         if (state.tag) attempt(() => state.tag!.remove())
         // Only the alphaTab our script set, so another plugin's stays and a new version of this
