@@ -169,6 +169,23 @@ export function markedKind(
     return mark === 'silent' ? null : mark
 }
 
+/** How the beat display lights a beat (#161): `count` for a count-in beat. */
+export type BeatLight = BeatMark | 'count'
+
+/**
+ * How the beat display (its dot and the flash) shows beat `beat` (#161): as its mark in the
+ * pattern, the way it sounds, so a silent or normal beat one is never shown as an accent; every
+ * count-in beat as the count-in.
+ */
+export function beatLight(pattern: readonly BeatMark[], beat: number, countIn: boolean): BeatLight {
+    if (countIn) return 'count'
+    return pattern[beat] ?? (beat === 0 ? 'accent' : 'beat')
+}
+
+/** A beat button's name: "Beat 2: normal" (#161), also said when its mark changes. */
+export const beatMarkLabel = (mark: BeatMark, index: number): string =>
+    t(`metronome.beat.${mark}`, { beat: index + 1 })
+
 /**
  * Whether bar `bar` (from 0, the first bar after the count-in) is silent in the silent bars
  * exercise: `play` bars of clicks, then `mute` bars of silence, again and again (#161).

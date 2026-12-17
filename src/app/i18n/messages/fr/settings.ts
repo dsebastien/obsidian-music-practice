@@ -290,7 +290,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
         "Mesures de clics avant la première mesure, de 0 (aucune) à 4. Quand il est actif, un exercice de changements d'accords compte 3, 2, 1 avant sa minute.",
     'settings.item.flash.name': 'Flash à chaque temps',
     'settings.item.flash.desc':
-        'Une lumière qui clignote à chaque temps, le premier temps dans une autre couleur : pour les salles bruyantes.',
+        'Une lumière qui clignote à chaque temps, les temps accentués dans une autre couleur : pour les salles bruyantes.',
     'settings.item.clickSound.name': 'Son',
     'settings.item.clickSound.desc':
         "Le clic du métronome, des décomptes des lecteurs et de l'exercice de changements d'accords. La boucle d'accompagnement ne l'utilise qu'avec Lecture → Son sur le synthétiseur léger : avec le pack de sons ou la soundfont intégrée, la boucle utilise pour l'instant son propre clic. Un nouveau choix joue deux mesures.",

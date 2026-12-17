@@ -2,6 +2,8 @@ import { Modal } from 'obsidian'
 import type { App } from 'obsidian'
 import {
     accentsFor,
+    beatLight,
+    beatMarkLabel,
     bpmFromTaps,
     CLICK_SOUNDS,
     clickSoundName,
@@ -72,11 +74,19 @@ export function renderMetronome(
         cls: 'mp-metronome-beats',
         attr: { 'role': 'group', 'aria-label': t('metronome.accents') }
     })
+    // Says the new mark of a beat after a press: a screen reader does not always read the new
+    // name of the button that has the focus (#161).
+    const said = el.createDiv({
+        cls: 'mp-sr-only',
+        attr: { 'role': 'status', 'aria-live': 'polite' }
+    })
     const markBeat = (index: number) => {
         const beatsPerBar = metronome.meterNow().beatsPerBar
         const accents = deps.settings().accents
         const mark = nextMark(accentsFor(accents, beatsPerBar)[index] ?? 'beat')
-        void saveAndShow({ accents: withMark(accents, beatsPerBar, index, mark) })
+        void saveAndShow({ accents: withMark(accents, beatsPerBar, index, mark) }).then(() => {
+            said.setText(beatMarkLabel(mark, index))
+        })
     }
     // Left and right move between the beats, as in a toolbar.
     beats.addEventListener('keydown', (event) => {
@@ -88,7 +98,7 @@ export function renderMetronome(
         next?.focus()
         event.preventDefault()
     })
-    // A light for noisy rooms: it flashes on each beat, beat one in the accent color (#77).
+    // A light for noisy rooms: it flashes on each beat, the accents in their color (#77, #161).
     const flash = el.createDiv({ cls: 'mp-metronome-flash', attr: { 'aria-hidden': 'true' } })
     const status = el.createDiv({ cls: 'mp-metronome-status mp-muted' })
 
@@ -220,7 +230,7 @@ export function renderMetronome(
             const mark = pattern[n] ?? 'beat'
             dot.classList.toggle('is-mark-accent', mark === 'accent')
             dot.classList.toggle('is-mark-silent', mark === 'silent')
-            const label = t(`metronome.beat.${mark}`, { beat: n + 1 })
+            const label = beatMarkLabel(mark, n)
             dot.setAttribute('aria-label', label)
             dot.setAttribute('title', label)
         })
@@ -230,15 +240,24 @@ export function renderMetronome(
         if (beats.childElementCount !== metronome.meterNow().beatsPerBar) showMarks()
         beats.toggleClass('is-count-in', s.running && s.countIn)
         beats.toggleClass('is-silent-bar', s.running && s.silent)
+        // The beat lit as it sounds: its mark in the pattern, not its place in the bar (#161).
+        const pattern = accentsFor(deps.settings().accents, beats.childElementCount)
+        const light = beatLight(pattern, s.beat, s.countIn)
         Array.from(beats.children).forEach((dot: Element, n) => {
             const on = s.running && n === s.beat
-            dot.classList.toggle('is-accent', on && n === 0)
-            dot.classList.toggle('is-on', on && n !== 0)
+            dot.classList.toggle('is-accent', on && light === 'accent')
+            dot.classList.toggle('is-on', on && light !== 'accent')
         })
-        // No flash in a silent bar: the exercise is to keep the time alone (#161).
-        if (deps.settings().flash && s.running && !s.silent && s.pulse !== lastPulse) {
-            flash.toggleClass('is-accent', s.beat === 0 && !s.countIn)
-            flash.toggleClass('is-count-in', s.countIn)
+        // No flash in a silent bar, nor on a silent beat: nothing clicks there (#161).
+        if (
+            deps.settings().flash &&
+            s.running &&
+            !s.silent &&
+            light !== 'silent' &&
+            s.pulse !== lastPulse
+        ) {
+            flash.toggleClass('is-accent', light === 'accent')
+            flash.toggleClass('is-count-in', light === 'count')
             flash.addClass('is-on')
             if (flashOff !== null) win.clearTimeout(flashOff)
             flashOff = win.setTimeout(() => {

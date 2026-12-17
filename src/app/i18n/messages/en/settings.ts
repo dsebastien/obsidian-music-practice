@@ -285,7 +285,7 @@ export const settingsEn = {
         'Bars of clicks before the first bar, from 0 (none) to 4. When it is on, a chord change drill counts 3, 2, 1 before its minute.',
     'settings.item.flash.name': 'Flash on each beat',
     'settings.item.flash.desc':
-        'A light that flashes on each beat, beat one in another color: for noisy rooms.',
+        'A light that flashes on each beat, the accented beats in another color: for noisy rooms.',
     'settings.item.clickSound.name': 'Sound',
     'settings.item.clickSound.desc':
         'The click of the metronome, of the count-ins of the players and of the chord change drill. The backing loop uses it only with Playback → Sound on the light synthesizer: with the sound pack or the built-in soundfont, the backing loop uses its own click for now. A new choice plays two bars.',

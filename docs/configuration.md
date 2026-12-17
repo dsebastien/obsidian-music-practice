@@ -100,7 +100,7 @@ Without the pack, everything plays offline with the built-in soundfont. The pack
 | Speed trainer step                 | 2             | BPM added at each step.                                                                                                                   |
 | Speed trainer bars                 | 4             | Bars between two steps.                                                                                                                   |
 | Count-in                           | 1             | Bars of clicks before the first bar, from 0 (none) to 4. With it on, a chord change drill counts 3, 2, 1 before it starts.                |
-| Flash on each beat                 | Off           | A light that flashes on each beat, beat one in another color: for noisy rooms.                                                            |
+| Flash on each beat                 | Off           | A light that flashes on each beat, the accented beats in another color: for noisy rooms.                                                  |
 | Sound                              | Beep          | Beep, Wood block, Rim click, Cowbell, Closed hi-hat, Soft tick, Low drum. Used everywhere the plugin clicks. A new choice plays two bars. |
 | Accent volume                      | 1             | From 0 to 1, a share of the volume. Beats play at 0.7.                                                                                    |
 | Subdivision volume                 | 0.35          | From 0 to 1, a share of the volume.                                                                                                       |

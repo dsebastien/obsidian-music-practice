@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test'
+import { setLanguage } from '../i18n/i18n'
 import {
     accentsFor,
+    beatLight,
+    beatMarkLabel,
     accentsFrom,
     beatOf,
     clickLevel,
@@ -244,5 +247,42 @@ describe('silent bars (#161)', () => {
         expect(isSilentBar(on, -1)).toBe(false)
         expect(isSilentBar({ silentBars: true, playBars: 0, muteBars: 0 }, 1)).toBe(true)
         expect(isSilentBar({ silentBars: true, playBars: 0, muteBars: 0 }, 0)).toBe(false)
+    })
+})
+
+describe('beat display follows the accent pattern (#161)', () => {
+    it('lights each beat as its mark: an accent, a beat, a silent beat', () => {
+        const backbeat = ['silent', 'accent', 'silent', 'accent'] as const
+        expect([0, 1, 2, 3].map((n) => beatLight(backbeat, n, false))).toEqual([
+            'silent',
+            'accent',
+            'silent',
+            'accent'
+        ])
+        const plain = ['beat', 'beat', 'beat'] as const
+        expect(beatLight(plain, 0, false)).toBe('beat')
+    })
+
+    it('uses the usual pattern for a beat the pattern lacks, and the count-in for all count-in beats', () => {
+        expect(beatLight([], 0, false)).toBe('accent')
+        expect(beatLight([], 2, false)).toBe('beat')
+        expect(beatLight(['silent', 'beat'], 0, true)).toBe('count')
+        expect(beatLight(['silent', 'beat'], 1, true)).toBe('count')
+    })
+})
+
+describe('beat button names (#161)', () => {
+    it('name the beat and its mark, in English and in French', () => {
+        expect(beatMarkLabel('accent', 0)).toBe('Beat 1: accent')
+        expect(beatMarkLabel('beat', 1)).toBe('Beat 2: normal')
+        expect(beatMarkLabel('silent', 6)).toBe('Beat 7: silent')
+        setLanguage('fr')
+        try {
+            expect(beatMarkLabel('accent', 0)).toBe('Temps 1 : accent')
+            expect(beatMarkLabel('beat', 1)).toBe('Temps 2 : normal')
+            expect(beatMarkLabel('silent', 6)).toBe('Temps 7 : muet')
+        } finally {
+            setLanguage('en')
+        }
     })
 })
