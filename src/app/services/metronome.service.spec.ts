@@ -221,6 +221,38 @@ describe('Metronome preview (#161)', () => {
         advance(0.1)
         metronome.stop()
     })
+
+    it('the rest of an earlier preview never suspends the device during the next one', () => {
+        // 80 BPM, 4/4: a preview is 8 clicks over 5.25 s, its rest falls about 6.5 s after it.
+        const { metronome, played, advance, suspends } = harness({ countInBars: 0 })
+        metronome.preview()
+        advance(3)
+        played.length = 0
+        metronome.preview()
+        const lastClick = Math.max(...played.map((p) => p.at))
+        // Up to the second preview's last click: the device never rests.
+        advance(lastClick - 3 + 0.01)
+        expect(suspends()).toBe(0)
+        // Once the second preview is over, it rests once.
+        advance(2)
+        expect(suspends()).toBe(1)
+    })
+
+    it('a start clears the rest of a preview (it would not suspend a running metronome anyway)', () => {
+        const { metronome, advance, suspends, win } = harness({ countInBars: 0 })
+        const cleared: number[] = []
+        const clear = win.clearTimeout
+        win.clearTimeout = (n: number) => {
+            cleared.push(n)
+            return clear(n)
+        }
+        metronome.preview()
+        metronome.start()
+        expect(cleared.length).toBeGreaterThan(0)
+        advance(8)
+        expect(suspends()).toBe(0)
+        metronome.stop()
+    })
 })
 
 describe('Metronome accent pattern (#161)', () => {

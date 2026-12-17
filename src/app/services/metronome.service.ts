@@ -95,6 +95,8 @@ export class Metronome {
     private bar = -1
     /** The clicks of a preview still to sound (#161): a new preview or a start silences them. */
     private previewNodes: AudioScheduledSourceNode[] = []
+    /** The timer that rests the device after a preview: a new preview or a start clears it. */
+    private previewRest: number | null = null
     private context: AudioContext | null = null
     private timer: number | null = null
     private tick = 0
@@ -199,6 +201,7 @@ export class Metronome {
         this.context ??= new Context()
         this.context.resume().catch(() => {})
         this.silencePreview()
+        this.clearPreviewRest()
         this.tick = 0
         this.bar = -1
         this.state.silent = false
@@ -224,6 +227,7 @@ export class Metronome {
         this.timer = null
         for (const id of this.pending) this.win.clearTimeout(id)
         this.pending.clear()
+        this.previewRest = null
         this.state.running = false
         this.state.beat = 0
         this.state.countIn = false
@@ -312,13 +316,26 @@ export class Metronome {
         return { done, cancel }
     }
 
-    /** Suspends the audio context after `ms` when nothing uses it (no metronome, no count-in). */
-    private rest(ms: number): void {
+    /**
+     * Suspends the audio context after `ms` when nothing uses it (no metronome, no count-in).
+     * Returns the timer.
+     */
+    private rest(ms: number, then?: () => void): number {
         const id = this.win.setTimeout(() => {
             this.pending.delete(id)
+            then?.()
             if (!this.state.running && this.countIns === 0) this.context?.suspend().catch(() => {})
         }, ms)
         this.pending.add(id)
+        return id
+    }
+
+    /** Drops the rest of the last preview: what plays now needs the device. */
+    private clearPreviewRest(): void {
+        if (this.previewRest === null) return
+        this.win.clearTimeout(this.previewRest)
+        this.pending.delete(this.previewRest)
+        this.previewRest = null
     }
 
     /** Stop and release the audio device (plugin unload). */
@@ -398,6 +415,7 @@ export class Metronome {
         this.context ??= new Context()
         const context = this.context
         this.silencePreview()
+        this.clearPreviewRest()
         context.resume().catch(() => {})
         const settings = this.settings()
         const { beatsPerBar, subdivision } = this.meterNow()
@@ -413,8 +431,10 @@ export class Metronome {
             )
             if (kind) this.previewNodes.push(...this.click(context, start + n * step, kind))
         }
-        // The audio device rests once the preview is over.
-        this.rest((clicks * step + 0.05 + LONGEST_CLICK) * 1000 + 150)
+        // The audio device rests once the preview is over; a new preview or a start clears it.
+        this.previewRest = this.rest((clicks * step + 0.05 + LONGEST_CLICK) * 1000 + 150, () => {
+            this.previewRest = null
+        })
     }
 
     /** Stops the clicks of a preview that are still to sound. */
