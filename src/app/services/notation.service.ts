@@ -24,6 +24,8 @@ import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
 import { colorsOf, recolorTab } from './tab-colors'
+import { KeepViewFocus } from './keep-view-focus'
+import type { BlockPlace } from './keep-view-focus'
 import type { TextTabView } from '../ui/text-tab-view'
 
 /** Tabs and scores, drawn by alphaTab through the library's tab entry (#15). */
@@ -230,7 +232,9 @@ class TabChild extends MarkdownRenderChild {
         /** A plain-text tab drawn as tablature (#84); null for alphaTex and files. */
         readonly textTab: TextTabBlock | null = null,
         /** Keep this view: writes `staves:` in the block (#83); null when it can't. */
-        readonly keepView: ((staves: Staves) => void) | null = null
+        readonly keepView: ((staves: Staves) => void) | null = null,
+        /** Called each time it is drawn (alphaTab drew it): Keep this view's focus (#165). */
+        private readonly onDrawn: ((result: TabResult) => void) | null = null
     ) {
         super(el)
     }
@@ -311,6 +315,7 @@ class TabChild extends MarkdownRenderChild {
                     // A text tab alphaTab can't draw shows as code, as before (#84).
                     if (this.textTab) this.showText(result.el, ok, result.api)
                     else if (!ok) showSource(result.el, this.source, line ?? null)
+                    if (ok) this.onDrawn?.(result)
                 })
             })
             .catch((error: unknown) => {
@@ -470,6 +475,8 @@ export class NotationBlocks {
     private readonly taken = new Set<BlockLanguage>()
     private readonly live = new Set<NotationChild>()
     private readonly liveTabs = new Set<TabChild>()
+    /** The block that wrote its view (Keep this view): the new block there takes the focus. */
+    private readonly keepFocus = new KeepViewFocus()
 
     constructor(
         private readonly plugin: NotationHost,
@@ -602,8 +609,25 @@ export class NotationBlocks {
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
                 const inNote = /\.md$/i.test(ctx.sourcePath)
                 const { convert, keepView } = tabs
+                // The block's place in its note, read when asked (Keep this view's focus).
+                const place = (): BlockPlace | null => {
+                    const section = ctx.getSectionInfo(el)
+                    return section ? { sourcePath: ctx.sourcePath, line: section.lineStart } : null
+                }
                 const keep =
-                    keepView && inNote ? (staves: Staves) => keepView(request, staves) : null
+                    keepView && inNote
+                        ? (staves: Staves) => {
+                              this.keepFocus.ask(place(), el)
+                              keepView(request, staves)
+                          }
+                        : null
+                // The note redraws the block after the write: the new one gets the focus back.
+                const drawn = inNote
+                    ? (result: TabResult) =>
+                          void this.keepFocus.settle(place(), el.ownerDocument, () =>
+                              result.focusSettings()
+                          )
+                    : null
                 // A plain-text tab draws as tablature, converted in memory at each draw (#84);
                 // one the library can't read, or a blank stave (a template), stays text.
                 if (isTextTab(source)) {
@@ -625,7 +649,8 @@ export class NotationBlocks {
                                 text: source,
                                 edit
                             },
-                            keep
+                            keep,
+                            drawn
                         )
                     )
                     return
@@ -639,7 +664,8 @@ export class NotationBlocks {
                         ctx.sourcePath,
                         this.liveTabs,
                         null,
-                        keep
+                        keep,
+                        drawn
                     )
                 )
             })
@@ -703,6 +729,7 @@ export class NotationBlocks {
         for (const child of this.live) child.free()
         this.liveTabs.clear()
         this.live.clear()
+        this.keepFocus.clear()
     }
 
     /** Redraw open notes in reading view, after a block was turned on or off. */
