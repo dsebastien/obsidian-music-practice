@@ -56,7 +56,7 @@ A chord chart with its chord diagrams, lighting the chord that plays:
 - **Skill tree**: prerequisites between items, so you see what's ready to learn.
 - **Shortcuts from outside Obsidian**: Obsidian URIs start, stop or discard the timer, log, plan or pick what to practice next (phone shortcuts, Stream Deck, NFC tags).
 
-![The metronome on a 6/8 piece: tempo 76, "6/8 (2 beats), from the note", triplet clicks, a one-bar count-in, Flash, and the speed trainer up to 100](docs/images/metronome.png)
+![The metronome on a 6/8 piece: tempo 76, "6/8 (2 beats), from the note", the Wood block sound, triplet clicks, a one-bar count-in, Flash, silent bars, and the speed trainer up to 96](docs/images/metronome.png)
 
 ### Chords, scales and voicings
 

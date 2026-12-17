@@ -94,7 +94,7 @@ On desktop, the status bar shows the timer too. A click stops it and opens Log p
 
 ## Metronome
 
-![The metronome on a 6/8 piece: tempo 76 with its nudge buttons, "6/8 (2 beats), from the note", 2 beats per bar of triplets, a one-bar count-in, Flash on, and the speed trainer adding 2 BPM every 4 bars up to 100](images/metronome.png)
+![The metronome on a 6/8 piece: tempo 76 with its nudge buttons, two beat buttons (the first accented), "6/8 (2 beats), from the note", the Wood block sound, 2 beats per bar of triplets, a one-bar count-in, Flash on, silent bars off, and the speed trainer adding 2 BPM every 4 bars up to 96](images/metronome.png)
 
 Tempo (type it, −5 −1 +1 +5, or **Tap**), beats per bar with the first accented, clicks per beat (quarter notes, eighths, triplets, sixteenths), volume. **Count-in** (none to 4 bars, 1 by default) clicks a bar of beats before the first bar. The dots go hollow until the music starts, and the speed trainer counts its bars from there. **Flash** lights a bar on each beat, the accented beats in another color, so you can see the beat in a noisy room. The dots and the flash follow the accent pattern (below): a beat you made normal or silent is never shown as an accent, and a silent beat does not flash. The **speed trainer** starts from the tempo and adds a few BPM every few bars (both in the settings) up to the note's target BPM; **+** steps up at once, after a clean repetition. **Save BPM to the note** opens Set BPM with the tempo reached (reaching the target offers "Can play at tempo").
 
