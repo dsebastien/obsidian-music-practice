@@ -151,3 +151,23 @@ describe('diagram image settings (#51)', () => {
         expect(parseSetting('diagramImages.embed', 'yes').ok).toBe(false)
     })
 })
+
+describe('metronome sound settings (#161)', () => {
+    it('takes one of the sounds only', () => {
+        expect(parseSetting('metronome.sound', 'cowbell')).toEqual({ ok: true, value: 'cowbell' })
+        expect(parseSetting('metronome.sound', 'gong').ok).toBe(false)
+    })
+
+    it('takes the accent and subdivision shares from 0 to 1', () => {
+        expect(parseSetting('metronome.accentVolume', '0.85')).toEqual({ ok: true, value: 0.85 })
+        expect(parseSetting('metronome.subVolume', '1.2').ok).toBe(false)
+        expect(parseSetting('metronome.subVolume', '-0.1').ok).toBe(false)
+    })
+
+    it('takes whole numbers of bars from 1 to 16 for the silent bars', () => {
+        expect(parseSetting('metronome.playBars', '4')).toEqual({ ok: true, value: 4 })
+        expect(parseSetting('metronome.muteBars', '0').ok).toBe(false)
+        expect(parseSetting('metronome.muteBars', '17').ok).toBe(false)
+        expect(parseSetting('metronome.playBars', '1.5').ok).toBe(false)
+    })
+})

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'bun:test'
+import { setLanguage } from '../i18n/i18n'
 import {
+    accentsFor,
+    beatLight,
+    beatMarkLabel,
+    accentsFrom,
     beatOf,
+    clickLevel,
+    isSilentBar,
+    markedKind,
+    nextMark,
+    withMark,
     bpmFromTaps,
     clampBpm,
     countInBeats,
@@ -110,5 +120,169 @@ describe('count-in (#77)', () => {
 
     it('counts in one bar and does not flash by default', () => {
         expect(createDefaultMetronomeSettings()).toMatchObject({ countInBars: 1, flash: false })
+    })
+})
+
+describe('click levels (#161)', () => {
+    it('keeps the first versions levels by default: accent 1, beat 0.7, subdivision 0.35, count-in 0.8', () => {
+        const m = createDefaultMetronomeSettings()
+        const levels = (['accent', 'beat', 'sub', 'count'] as const).map((k) =>
+            clickLevel({ ...m, volume: 1 }, k)
+        )
+        expect(levels).toEqual([1, 0.7, 0.35, 0.8])
+    })
+
+    it('takes the accent and subdivision shares of the volume', () => {
+        const m = { volume: 0.5, accentVolume: 0.8, subVolume: 0.2 }
+        expect(clickLevel(m, 'accent')).toBeCloseTo(0.4)
+        expect(clickLevel(m, 'sub')).toBeCloseTo(0.1)
+        expect(clickLevel(m, 'beat')).toBeCloseTo(0.35)
+    })
+})
+
+describe('accent patterns (#161)', () => {
+    it('is an accent then beats until changed', () => {
+        expect(accentsFor({}, 4)).toEqual(['accent', 'beat', 'beat', 'beat'])
+        // A kept pattern of another length is not this one.
+        expect(accentsFor({ '4': ['beat', 'beat', 'beat'] }, 4)).toEqual([
+            'accent',
+            'beat',
+            'beat',
+            'beat'
+        ])
+    })
+
+    it('cycles accent, normal, silent', () => {
+        expect(nextMark('accent')).toBe('beat')
+        expect(nextMark('beat')).toBe('silent')
+        expect(nextMark('silent')).toBe('accent')
+    })
+
+    it('makes 7/8 as 2+2+3', () => {
+        let p = withMark({}, 7, 2, 'accent')
+        p = withMark(p, 7, 4, 'accent')
+        expect(accentsFor(p, 7)).toEqual([
+            'accent',
+            'beat',
+            'accent',
+            'beat',
+            'accent',
+            'beat',
+            'beat'
+        ])
+    })
+
+    it('makes a backbeat on 2 and 4 only', () => {
+        let p = withMark({}, 4, 0, 'silent')
+        p = withMark(p, 4, 1, 'accent')
+        p = withMark(p, 4, 2, 'silent')
+        p = withMark(p, 4, 3, 'accent')
+        expect(p).toEqual({ '4': ['silent', 'accent', 'silent', 'accent'] })
+        // Kept per time signature: 3 beats are untouched.
+        expect(accentsFor(p, 3)).toEqual(['accent', 'beat', 'beat'])
+    })
+
+    it('drops a pattern back to the usual one, and never changes the one given', () => {
+        const given = { '3': ['accent', 'accent', 'beat'] as ('accent' | 'beat')[] }
+        const back = withMark(given, 3, 1, 'beat')
+        expect(back).toEqual({})
+        expect(given['3']).toEqual(['accent', 'accent', 'beat'])
+        expect(withMark(given, 3, 7, 'silent')).toEqual(given)
+    })
+
+    it('reads only well-formed patterns from data.json', () => {
+        expect(
+            accentsFrom({
+                '4': ['silent', 'accent', 'silent', 'accent'],
+                '3': ['accent', 'beat'],
+                '5': ['accent', 'loud', 'beat', 'beat', 'beat'],
+                '13': Array(13).fill('beat'),
+                '04': ['beat', 'beat', 'beat', 'beat'],
+                'x': ['beat']
+            })
+        ).toEqual({ '4': ['silent', 'accent', 'silent', 'accent'] })
+        expect(accentsFrom(null)).toEqual({})
+        expect(accentsFrom(['accent'])).toEqual({})
+    })
+
+    it('sounds a beat as its mark; a subdivision and the count-in stay as they are', () => {
+        const pattern = ['silent', 'accent', 'beat'] as const
+        expect(markedKind('accent', 0, pattern)).toBeNull()
+        expect(markedKind('beat', 1, pattern)).toBe('accent')
+        expect(markedKind('beat', 2, pattern)).toBe('beat')
+        expect(markedKind('sub', 0, pattern)).toBe('sub')
+        expect(markedKind('count', 0, pattern)).toBe('count')
+    })
+})
+
+describe('silent bars (#161)', () => {
+    const on = { silentBars: true, playBars: 3, muteBars: 1 }
+
+    it('plays 3 bars, then is silent for 1, again and again', () => {
+        expect([0, 1, 2, 3, 4, 5, 6, 7].map((b) => isSilentBar(on, b))).toEqual([
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            true
+        ])
+    })
+
+    it('takes both numbers', () => {
+        const s = { silentBars: true, playBars: 2, muteBars: 2 }
+        expect([0, 1, 2, 3, 4].map((b) => isSilentBar(s, b))).toEqual([
+            false,
+            false,
+            true,
+            true,
+            false
+        ])
+    })
+
+    it('is never silent when off, before the first bar, or with numbers below 1', () => {
+        expect(isSilentBar({ ...on, silentBars: false }, 3)).toBe(false)
+        expect(isSilentBar(on, -1)).toBe(false)
+        expect(isSilentBar({ silentBars: true, playBars: 0, muteBars: 0 }, 1)).toBe(true)
+        expect(isSilentBar({ silentBars: true, playBars: 0, muteBars: 0 }, 0)).toBe(false)
+    })
+})
+
+describe('beat display follows the accent pattern (#161)', () => {
+    it('lights each beat as its mark: an accent, a beat, a silent beat', () => {
+        const backbeat = ['silent', 'accent', 'silent', 'accent'] as const
+        expect([0, 1, 2, 3].map((n) => beatLight(backbeat, n, false))).toEqual([
+            'silent',
+            'accent',
+            'silent',
+            'accent'
+        ])
+        const plain = ['beat', 'beat', 'beat'] as const
+        expect(beatLight(plain, 0, false)).toBe('beat')
+    })
+
+    it('uses the usual pattern for a beat the pattern lacks, and the count-in for all count-in beats', () => {
+        expect(beatLight([], 0, false)).toBe('accent')
+        expect(beatLight([], 2, false)).toBe('beat')
+        expect(beatLight(['silent', 'beat'], 0, true)).toBe('count')
+        expect(beatLight(['silent', 'beat'], 1, true)).toBe('count')
+    })
+})
+
+describe('beat button names (#161)', () => {
+    it('name the beat and its mark, in English and in French', () => {
+        expect(beatMarkLabel('accent', 0)).toBe('Beat 1: accent')
+        expect(beatMarkLabel('beat', 1)).toBe('Beat 2: normal')
+        expect(beatMarkLabel('silent', 6)).toBe('Beat 7: silent')
+        setLanguage('fr')
+        try {
+            expect(beatMarkLabel('accent', 0)).toBe('Temps 1 : accent')
+            expect(beatMarkLabel('beat', 1)).toBe('Temps 2 : normal')
+            expect(beatMarkLabel('silent', 6)).toBe('Temps 7 : muet')
+        } finally {
+            setLanguage('en')
+        }
     })
 })

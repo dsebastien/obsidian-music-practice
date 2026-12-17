@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import { createDefaultSettings, settingsFrom } from './plugin-settings.intf'
+import { createDefaultMetronomeSettings, type MetronomeSettings } from '../domain/metronome'
+
+type NewKeys =
+    'sound' | 'accentVolume' | 'subVolume' | 'accents' | 'silentBars' | 'playBars' | 'muteBars'
 
 describe('settingsFrom', () => {
     it('keeps valid stored values and the defaults for the rest', () => {
@@ -149,16 +153,79 @@ describe('0.5 settings from a 0.4 data.json', () => {
         expect(settings.lastLog).toBeNull()
         expect(settings.panelItems).toEqual([{ path: 'A.md', done: true }])
         expect(settings.drillSeconds).toBe(60)
-        expect(settings.metronome).toEqual({
-            beatsPerBar: 4,
-            subdivision: 1,
-            volume: 0.7,
-            trainerStep: 2,
-            trainerBars: 4,
-            countInBars: 1,
-            flash: false
-        })
+        expect(settings.metronome).toEqual(createDefaultMetronomeSettings())
         expect([settings.timerPausedAt, settings.timerPausedMs]).toEqual([0, 0])
+    })
+})
+
+describe('settingsFrom: metronome sounds, accents and silent bars (#161)', () => {
+    /** The metronome part of a 0.31 data.json, before the sounds. */
+    const v031: Omit<MetronomeSettings, NewKeys> = {
+        beatsPerBar: 3,
+        subdivision: 2,
+        volume: 0.5,
+        trainerStep: 4,
+        trainerBars: 8,
+        countInBars: 2,
+        flash: true
+    }
+
+    it('loads a 0.31 data.json with the beep and the new defaults, the old values kept', () => {
+        const settings = settingsFrom({ metronome: v031 })
+        expect(settings.metronome).toEqual({
+            ...v031,
+            sound: 'beep',
+            accentVolume: 1,
+            subVolume: 0.35,
+            accents: {},
+            silentBars: false,
+            playBars: 3,
+            muteBars: 1
+        })
+    })
+
+    it('keeps the new values', () => {
+        const metronome: MetronomeSettings = {
+            ...v031,
+            sound: 'lowDrum',
+            accentVolume: 0.9,
+            subVolume: 0.2,
+            accents: { '7': ['accent', 'beat', 'accent', 'beat', 'accent', 'beat', 'beat'] },
+            silentBars: true,
+            playBars: 2,
+            muteBars: 2
+        }
+        expect(settingsFrom({ metronome }).metronome).toEqual(metronome)
+    })
+
+    it('reads a wrong value as the default', () => {
+        const settings = settingsFrom({
+            metronome: {
+                ...v031,
+                sound: 'gong',
+                accentVolume: 1.5,
+                subVolume: -0.1,
+                accents: { '4': ['accent', 'beat'], '3': ['silent', 'accent', 'accent'] },
+                silentBars: 'yes',
+                playBars: 0,
+                muteBars: 17.5
+            }
+        })
+        expect(settings.metronome).toMatchObject({
+            sound: 'beep',
+            accentVolume: 1,
+            subVolume: 0.35,
+            accents: { '3': ['silent', 'accent', 'accent'] },
+            silentBars: false,
+            playBars: 3,
+            muteBars: 1
+        })
+    })
+
+    it('never shares the accent patterns with the defaults', () => {
+        const a = settingsFrom({})
+        a.metronome.accents['4'] = ['silent', 'accent', 'silent', 'accent']
+        expect(settingsFrom({}).metronome.accents).toEqual({})
     })
 })
 

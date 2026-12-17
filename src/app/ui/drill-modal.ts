@@ -18,6 +18,11 @@ export interface DrillDeps {
     seconds: () => number
     /** Seconds of "3, 2, 1" before the drill's minute starts; 0 for none (#77). */
     countIn?: () => number
+    /**
+     * Clicks the count-in, one a second, in the metronome's sound (#161); returns how to silence
+     * them. Without it the count-in is silent.
+     */
+    countInClicks?: (seconds: number) => { cancel(): void }
     save: (
         pair: DrillPair,
         count: number
@@ -37,6 +42,8 @@ export class DrillModal extends Modal {
     /** Count-in seconds left before the drill starts (#77). */
     private counting = 0
     private timer: number | null = null
+    /** The count-in's clicks still to sound (#161). */
+    private clicks: { cancel(): void } | null = null
     private diagram: RenderResult | null = null
 
     constructor(
@@ -196,6 +203,7 @@ export class DrillModal extends Modal {
         // The count-in: 3, 2, 1, then the drill counts (#77). Changes aren't counted yet.
         this.counting = countIn ? Math.max(0, Math.floor(this.deps.countIn?.() ?? 0)) : 0
         if (this.counting > 0) {
+            this.clicks = this.deps.countInClicks?.(this.counting) ?? null
             this.onTick()
             this.timer = window.setInterval(() => {
                 this.counting--
@@ -224,6 +232,8 @@ export class DrillModal extends Modal {
         this.timer = null
         this.running = false
         this.counting = 0
+        this.clicks?.cancel()
+        this.clicks = null
     }
 
     private renderResult(el: HTMLElement): void {

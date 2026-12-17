@@ -104,6 +104,7 @@ import { mergeChanges } from './domain/undo'
 import type { UndoRecord } from './domain/undo'
 import type { LowerDecision } from './domain/activity-time'
 import { Metronome } from './services/metronome.service'
+import { ClickTrack } from './services/click-track'
 import { BackingTrack } from './services/backing.service'
 import { BackingModal } from './ui/backing-modal'
 import { saveBpmOnBars } from './ui/save-bpm-bar'
@@ -233,6 +234,8 @@ export class MusicPracticePlugin extends Plugin {
     metronome!: Metronome
     /** One backing loop (#69): a progression in time; it and the metronome never play together. */
     backing!: BackingTrack
+    /** The backing loop's click in the metronome's sound (#161). */
+    private backingClicks!: ClickTrack
     /** The window the backing loop plays in, stopped when that window closes. */
     private backingWindow: Window | null = null
     private logModal: LogPracticeModal | null = null
@@ -757,9 +760,12 @@ export class MusicPracticePlugin extends Plugin {
                 if (this.metronome.state.running) this.playAlong.pauseAll()
             })
         )
+        this.backingClicks = new ClickTrack(() => this.settings.metronome)
         this.register(
             this.backing.subscribe(() => {
                 if (this.backing.state.running) this.playAlong.pauseAll()
+                // The loop's clicks in the metronome's sound (#161): their device rests with it.
+                else this.backingClicks.rest()
             })
         )
         this.metronomeEl = this.addStatusBarItem()
@@ -816,6 +822,7 @@ export class MusicPracticePlugin extends Plugin {
         releaseInstance(this, this.app)
         this.metronome?.destroy()
         this.backing?.destroy()
+        this.backingClicks?.destroy()
         // Drawings stay on screen after a plugin unloads: stop and free them first.
         this.notation?.unload()
         this.playAlong?.unload()
@@ -887,17 +894,32 @@ export class MusicPracticePlugin extends Plugin {
      * guitar of the note it plays for (#108).
      */
     private enginePlayer(win: Window, sourcePath?: string): NotePlayer {
+        return this.chosenPlayer(win, sourcePath).player
+    }
+
+    /** `enginePlayer`, and whether it is the light synthesizer (it plays at once, no loading). */
+    private chosenPlayer(win: Window, sourcePath?: string): { player: NotePlayer; light: boolean } {
         const engines = this.engines()
         const chosen = chooseEngine(libraryEngine(this.settings.playback.engine), (engine) => {
             if (engine === 'light') return lightPlayer(win)
             const given = engines[engine]
             return typeof given === 'function' ? given(win) : given
         })
-        return guitarPlayer(
+        const player = guitarPlayer(
             chosen?.value ?? lightPlayer(win),
             () => this.guitarFor(sourcePath),
             () => playEffects(this.settings.playback)
         )
+        return { player, light: !chosen || chosen.engine === 'light' }
+    }
+
+    /**
+     * The backing loop's player (#161): the engine's. On the light synthesizer its click is in the
+     * metronome's sound; a soundfont engine keeps the library's click (`ClickTrack`).
+     */
+    private backingPlayer(win: Window, sourcePath: string): NotePlayer {
+        const { player, light } = this.chosenPlayer(win, sourcePath)
+        return this.backingClicks.player(win, player, light)
     }
 
     /**
@@ -1800,6 +1822,14 @@ export class MusicPracticePlugin extends Plugin {
                 }),
                 seconds: () => this.settings.drillSeconds,
                 countIn: () => drillCountIn(this.settings.metronome.countInBars),
+                // "3, 2, 1" clicks one a second, in the metronome's sound (#161).
+                countInClicks: (seconds) =>
+                    this.metronome.countIn({
+                        beats: seconds,
+                        beatsPerBar: seconds,
+                        bpm: 60,
+                        lead: 0
+                    }),
                 save: (p, count) => this.drills.save(p, count),
                 log: (path, minutes, note) =>
                     this.openLogPractice({ minutes, paths: [path], note }),
@@ -2311,7 +2341,7 @@ export class MusicPracticePlugin extends Plugin {
                     window: win,
                     sound,
                     voicings: lookupGuitarVoicing,
-                    player: this.enginePlayer(win, file.path)
+                    player: this.backingPlayer(win, file.path)
                 }
             },
             ...(item
@@ -2939,6 +2969,7 @@ export class MusicPracticePlugin extends Plugin {
             const volume = volumeChange(this.settings.playback, next.playback)
             // Tabs and scores take their engine when they are drawn (#100).
             const engineChanged = next.playback.engine !== this.settings.playback.engine
+            const soundChanged = next.metronome.sound !== this.settings.metronome.sound
             const layoutChanged =
                 next.notationLayout !== this.settings.notationLayout ||
                 next.fields !== this.settings.fields ||
@@ -2957,6 +2988,8 @@ export class MusicPracticePlugin extends Plugin {
             if (layoutChanged) this.notation?.redrawLayout()
             if (engineChanged) this.notation?.redrawTabs()
             if (volume !== null) this.applyVolume(volume)
+            // A new click sound plays two bars, so it's heard before it's kept (#161).
+            if (soundChanged) this.metronome?.preview()
         }
         const p = this.settingsWriteChain.then(run, run)
         this.settingsWriteChain = p.catch(() => {})

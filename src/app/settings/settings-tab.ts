@@ -8,6 +8,7 @@ import { parseSetting, readSetting, validateSetting, writeSetting } from './sett
 import { BLOCK_LANGUAGES } from '../services/notation.service'
 import type { BlockLanguage } from '../services/notation.service'
 import { ROOT_MARK_LABELS } from '../domain/notation-layout'
+import { CLICK_SOUNDS, clickSoundName } from '../domain/metronome'
 import { NAMING_LABELS } from '../domain/note-names'
 import { SOUND_PACK, megabytes, packBytes, packRowOf, percentOf } from '../domain/sound-pack'
 import { PackError } from '../services/sound-pack.service'
@@ -331,11 +332,27 @@ export class MusicPracticeSettingTab extends PluginSettingTab {
                             }
                         }
                     },
+                    {
+                        name: t('settings.item.clickSound.name'),
+                        desc: t('settings.item.clickSound.desc'),
+                        control: {
+                            type: 'dropdown',
+                            key: 'metronome.sound',
+                            options: Object.fromEntries(
+                                CLICK_SOUNDS.map((sound) => [sound, clickSoundName(sound)])
+                            )
+                        }
+                    },
                     this.num('metronome.volume', 'metronomeVolume'),
+                    this.num('metronome.accentVolume', 'accentVolume'),
+                    this.num('metronome.subVolume', 'subVolume'),
                     this.num('metronome.trainerStep', 'trainerStep'),
                     this.num('metronome.trainerBars', 'trainerBars'),
                     this.num('metronome.countInBars', 'countIn'),
                     this.toggle('metronome.flash', 'flash'),
+                    this.toggle('metronome.silentBars', 'silentBars'),
+                    this.num('metronome.playBars', 'playBars'),
+                    this.num('metronome.muteBars', 'muteBars'),
                     this.num('drillSeconds', 'drillSeconds'),
                     this.num('drills.questions', 'drillQuestions'),
                     this.num('drills.weakShare', 'weakShare'),

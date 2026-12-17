@@ -5,6 +5,7 @@ import { NAMINGS, ROOT_MARKS } from '@dsebastien/music-notation'
 import { ORIENTATIONS } from '../domain/notation-layout'
 import { GUITAR_SOUNDS, PLAYBACK_ENGINES } from '../domain/playback'
 import { parseImageFolder } from '../domain/diagram-images'
+import { CLICK_SOUNDS, MAX_GAP_BARS } from '../domain/metronome'
 
 /**
  * Settings controls are keyed by their path in the settings ("rules.review.firstInterval"). The
@@ -61,6 +62,10 @@ const MINIMUMS: Record<string, { min: number; integer: boolean }> = {
     'metronome.trainerStep': { min: 1, integer: true },
     'metronome.trainerBars': { min: 1, integer: true },
     'metronome.countInBars': { min: 0, integer: true },
+    'metronome.accentVolume': { min: 0, integer: false },
+    'metronome.subVolume': { min: 0, integer: false },
+    'metronome.playBars': { min: 1, integer: true },
+    'metronome.muteBars': { min: 1, integer: true },
     'drillSeconds': { min: 10, integer: true },
     'drills.questions': { min: 1, integer: true },
     'drills.weakShare': { min: 0, integer: true },
@@ -84,6 +89,10 @@ const MAXIMUMS: Record<string, number> = {
     'metronome.trainerStep': 50,
     'metronome.trainerBars': 64,
     'metronome.countInBars': 4,
+    'metronome.accentVolume': 1,
+    'metronome.subVolume': 1,
+    'metronome.playBars': MAX_GAP_BARS,
+    'metronome.muteBars': MAX_GAP_BARS,
     'drillSeconds': 600,
     'drills.questions': 100,
     'drills.weakShare': 100,
@@ -120,7 +129,8 @@ const CHOICES: Record<string, readonly string[]> = {
     'notationLayout.naming': NAMINGS,
     'notationLayout.rootMark': ROOT_MARKS,
     'playback.engine': PLAYBACK_ENGINES,
-    'playback.guitar': GUITAR_SOUNDS
+    'playback.guitar': GUITAR_SOUNDS,
+    'metronome.sound': CLICK_SOUNDS
 }
 
 /** Parse a control value by the type of the default at its path. */

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { createDefaultMetronomeSettings, type MetronomeSettings } from '../domain/metronome'
+import {
+    createDefaultMetronomeSettings,
+    type MetronomeSettings,
+    type TickKind
+} from '../domain/metronome'
+import { playClick } from './click-sound'
 import { Metronome } from './metronome.service'
 
 const fake = <T>(value: unknown): T => value as T
@@ -26,7 +31,11 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         createOscillator() {
             const stops: number[] = []
             const node = {
-                frequency: { value: 0 },
+                frequency: {
+                    value: 0,
+                    setValueAtTime: () => {},
+                    exponentialRampToValueAtTime: () => {}
+                },
                 connect: (gain: unknown) => gain,
                 start: (at: number) => clicks.push({ at, frequency: node.frequency.value, stops }),
                 stop: (at = now) => stops.push(at)
@@ -39,6 +48,23 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
                 connect: (dest: unknown) => dest
             }
         }
+        sampleRate = 48000
+        createBiquadFilter() {
+            return { frequency: {}, Q: {}, connect: (dest: unknown) => dest }
+        }
+        createBufferSource() {
+            return { connect: (dest: unknown) => dest, start: () => {}, stop: () => {} }
+        }
+        createBuffer(_channels: number, length: number) {
+            const data = new Float32Array(length)
+            return { getChannelData: () => data }
+        }
+    }
+    /** Every click asked for: its sound, kind, time and level (#161). */
+    const played: { sound: string; kind: TickKind; at: number; level: number }[] = []
+    const play: typeof playClick = (context, destination, sound, kind, at, level) => {
+        played.push({ sound, kind, at, level })
+        return playClick(context, destination, sound, kind, at, level)
     }
     const win = {
         AudioContext: FakeContext,
@@ -56,7 +82,7 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         clearTimeout: (n: number) => timeouts.delete(n)
     }
     const config = { ...createDefaultMetronomeSettings(), ...settings }
-    const metronome = new Metronome(fake<Window>(win), () => config)
+    const metronome = new Metronome(fake<Window>(win), () => config, play)
     /** Move the clock on, running the scheduler and the beat display as they fall due. */
     const advance = (seconds: number) => {
         const end = now + seconds
@@ -70,8 +96,285 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
                 }
         }
     }
-    return { metronome, clicks, advance, config, suspends: () => suspends, win }
+    return { metronome, clicks, played, advance, config, suspends: () => suspends, win }
 }
+
+describe('Metronome sounds (#161)', () => {
+    it('clicks the beep by default, at the first versions levels', () => {
+        const { metronome, played, advance } = harness({ countInBars: 0, volume: 1 })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(1.9)
+        metronome.stop()
+        expect(played.slice(0, 4).map((p) => [p.sound, p.kind, p.level])).toEqual([
+            ['beep', 'accent', 1],
+            ['beep', 'beat', 0.7],
+            ['beep', 'beat', 0.7],
+            ['beep', 'beat', 0.7]
+        ])
+    })
+
+    it('clicks the chosen sound, with the accent and subdivision shares', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 0,
+            sound: 'woodBlock',
+            volume: 0.5,
+            accentVolume: 0.8,
+            subVolume: 0.2,
+            subdivision: 2
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(0.6)
+        metronome.stop()
+        expect(played.slice(0, 3).map((p) => [p.sound, p.kind])).toEqual([
+            ['woodBlock', 'accent'],
+            ['woodBlock', 'sub'],
+            ['woodBlock', 'beat']
+        ])
+        expect(played[0]!.level).toBeCloseTo(0.4)
+        expect(played[1]!.level).toBeCloseTo(0.1)
+        expect(played[2]!.level).toBeCloseTo(0.35)
+    })
+
+    it('a sound changed while it plays is heard from the next click', () => {
+        const { metronome, played, advance, config } = harness({ countInBars: 0 })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(0.4)
+        config.sound = 'cowbell'
+        advance(1)
+        metronome.stop()
+        expect(played[0]!.sound).toBe('beep')
+        expect(played.at(-1)!.sound).toBe('cowbell')
+    })
+
+    it('the count-in of another player clicks the chosen sound too', () => {
+        const { metronome, played } = harness({ sound: 'rimClick' })
+        metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 120, lead: 0 })
+        return Promise.resolve()
+            .then(() => Promise.resolve())
+            .then(() => {
+                expect(played.map((p) => [p.sound, p.kind])).toEqual([
+                    ['rimClick', 'count'],
+                    ['rimClick', 'beat'],
+                    ['rimClick', 'beat'],
+                    ['rimClick', 'beat']
+                ])
+            })
+    })
+})
+
+describe('Metronome preview (#161)', () => {
+    it('plays two bars of the sound without starting the metronome', () => {
+        const { metronome, played } = harness({
+            sound: 'hiHat',
+            beatsPerBar: 3,
+            subdivision: 2,
+            countInBars: 2
+        })
+        metronome.setBpm(120)
+        metronome.preview()
+        expect(metronome.state.running).toBe(false)
+        // 2 bars of 3 beats in eighths, no count-in.
+        expect(played).toHaveLength(12)
+        expect(played.map((p) => p.kind).slice(0, 6)).toEqual([
+            'accent',
+            'sub',
+            'beat',
+            'sub',
+            'beat',
+            'sub'
+        ])
+        expect(played.every((p) => p.sound === 'hiHat')).toBe(true)
+        expect(played[11]!.at - played[0]!.at).toBeCloseTo(11 * 0.25)
+    })
+
+    it('follows the accent pattern, and plays nothing while the metronome runs', () => {
+        const { metronome, played, advance } = harness({
+            beatsPerBar: 2,
+            countInBars: 0,
+            accents: { '2': ['silent', 'accent'] }
+        })
+        metronome.preview()
+        expect(played.map((p) => p.kind)).toEqual(['accent', 'accent'])
+        played.length = 0
+        metronome.start()
+        advance(0.1)
+        const before = played.length
+        metronome.preview()
+        expect(played.length).toBe(before)
+        metronome.stop()
+    })
+
+    it('a second preview or a start silences the first one', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0 })
+        metronome.preview()
+        const first = clicks.slice()
+        // Each beep is stopped once when made (its end); a silenced one a second time.
+        expect(first.every((c) => c.stops.length === 1)).toBe(true)
+        metronome.preview()
+        expect(first.every((c) => c.stops.length === 2)).toBe(true)
+        const second = clicks.slice(first.length)
+        metronome.start()
+        expect(second.every((c) => c.stops.length === 2)).toBe(true)
+        advance(0.1)
+        metronome.stop()
+    })
+
+    it('the rest of an earlier preview never suspends the device during the next one', () => {
+        // 80 BPM, 4/4: a preview is 8 clicks over 5.25 s, its rest falls about 6.5 s after it.
+        const { metronome, played, advance, suspends } = harness({ countInBars: 0 })
+        metronome.preview()
+        advance(3)
+        played.length = 0
+        metronome.preview()
+        const lastClick = Math.max(...played.map((p) => p.at))
+        // Up to the second preview's last click: the device never rests.
+        advance(lastClick - 3 + 0.01)
+        expect(suspends()).toBe(0)
+        // Once the second preview is over, it rests once.
+        advance(2)
+        expect(suspends()).toBe(1)
+    })
+
+    it('a start clears the rest of a preview (it would not suspend a running metronome anyway)', () => {
+        const { metronome, advance, suspends, win } = harness({ countInBars: 0 })
+        const cleared: number[] = []
+        const clear = win.clearTimeout
+        win.clearTimeout = (n: number) => {
+            cleared.push(n)
+            return clear(n)
+        }
+        metronome.preview()
+        metronome.start()
+        expect(cleared.length).toBeGreaterThan(0)
+        advance(8)
+        expect(suspends()).toBe(0)
+        metronome.stop()
+    })
+})
+
+describe('Metronome accent pattern (#161)', () => {
+    it('plays a backbeat on 2 and 4 only, subdivisions on', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 0,
+            beatsPerBar: 4,
+            subdivision: 2,
+            accents: { '4': ['silent', 'accent', 'silent', 'accent'] }
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(1.9)
+        metronome.stop()
+        expect(played.map((p) => p.kind)).toEqual(['sub', 'accent', 'sub', 'sub', 'accent', 'sub'])
+    })
+
+    it('plays 7/8 as 2+2+3', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 0,
+            beatsPerBar: 7,
+            accents: { '7': ['accent', 'beat', 'accent', 'beat', 'accent', 'beat', 'beat'] }
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(3.4)
+        metronome.stop()
+        expect(played.slice(0, 7).map((p) => p.kind)).toEqual([
+            'accent',
+            'beat',
+            'accent',
+            'beat',
+            'accent',
+            'beat',
+            'beat'
+        ])
+    })
+
+    it('still counts bars from beat one when beat one is silent (the speed trainer)', () => {
+        const { metronome, advance } = harness({
+            countInBars: 0,
+            beatsPerBar: 2,
+            trainerBars: 1,
+            trainerStep: 5,
+            accents: { '2': ['silent', 'beat'] }
+        })
+        metronome.setBpm(120)
+        metronome.setTrainer(true)
+        metronome.start()
+        // Bar 2 starts at 1 s: one bar played, +5.
+        advance(1.05)
+        expect(metronome.state.bpm).toBe(125)
+        metronome.stop()
+    })
+
+    it('the count-in clicks every beat whatever the pattern', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 1,
+            beatsPerBar: 2,
+            accents: { '2': ['silent', 'silent'] }
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(1.5)
+        metronome.stop()
+        expect(played.map((p) => p.kind)).toEqual(['count', 'beat'])
+    })
+})
+
+describe('Metronome silent bars (#161)', () => {
+    it('plays N bars, then is silent for M, and says so', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 0,
+            beatsPerBar: 2,
+            silentBars: true,
+            playBars: 1,
+            muteBars: 1
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        // Bar 0 (0.05-1.05 s) clicks, bar 1 is silent, bar 2 clicks.
+        advance(0.6)
+        expect(metronome.state.silent).toBe(false)
+        advance(1)
+        expect(metronome.state.silent).toBe(true)
+        advance(1)
+        expect(metronome.state.silent).toBe(false)
+        metronome.stop()
+        expect(metronome.state.silent).toBe(false)
+        const times = played.map((p) => Math.round((p.at - 0.05) * 100) / 100)
+        expect(times.slice(0, 4)).toEqual([0, 0.5, 2, 2.5])
+    })
+
+    it('keeps the count-in and the speed trainer counting through silent bars', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 1,
+            beatsPerBar: 2,
+            silentBars: true,
+            playBars: 1,
+            muteBars: 3,
+            trainerBars: 1,
+            trainerStep: 1
+        })
+        metronome.setBpm(120)
+        metronome.setTrainer(true)
+        metronome.start()
+        advance(3.1)
+        // Count-in 2 clicks, bar 0 clicks, bars 1 and 2 silent; the trainer still stepped.
+        expect(played.map((p) => p.kind)).toEqual(['count', 'beat', 'accent', 'beat'])
+        expect(metronome.state.bpm).toBeGreaterThan(120)
+        metronome.stop()
+    })
+
+    it('never silences anything when off', () => {
+        const { metronome, played, advance } = harness({ countInBars: 0, beatsPerBar: 2 })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(3)
+        metronome.stop()
+        expect(played.length).toBeGreaterThanOrEqual(6)
+    })
+})
 
 describe('Metronome count-in and pulse (#77)', () => {
     it('clicks one bar of beats before the first bar, then plays the bar', () => {
