@@ -27,13 +27,41 @@ function page(refuse = false) {
     return { doc, calls, change, listeners: () => listeners }
 }
 
-/** An element of `doc`, holding `inside`. */
+/** An element of `doc`, holding `inside`, with no library full screen. */
 const element = (doc: unknown, inside: unknown[] = []) => {
     const el = {
         ownerDocument: doc,
-        contains: (other: unknown) => other === el || inside.includes(other)
+        contains: (other: unknown) => other === el || inside.includes(other),
+        classList: { contains: () => false },
+        querySelector: () => null
     }
     return fake<HTMLElement>(el)
+}
+
+/**
+ * The library's block, in its full screen (music-notation 0.28.1, `fullScreenControl`): the class
+ * `mn-fullscreen` while on, and its Full screen button, whose click runs `leave()`: the class
+ * goes, and in the browser's mode (`browser`) it asks its document to leave that full screen.
+ */
+function libraryBlock(p: ReturnType<typeof page>, browser: boolean) {
+    const classes = new Set(['mn-tab', 'mn-fullscreen'])
+    const clicks: string[] = []
+    const button = {
+        click: () => {
+            clicks.push('library button')
+            if (!classes.has('mn-fullscreen')) return
+            classes.delete('mn-fullscreen')
+            if (browser && p.doc.fullscreenElement === el) void p.doc.exitFullscreen()
+        }
+    }
+    const el = {
+        ownerDocument: p.doc,
+        contains: (other: unknown) => other === el,
+        classList: { contains: (cls: string) => classes.has(cls) },
+        querySelector: (selector: string) => (selector === '.mn-tab-full' ? button : null)
+    }
+    if (browser) p.doc.fullscreenElement = el
+    return { el: fake<HTMLElement>(el), clicks, on: () => classes.has('mn-fullscreen') }
 }
 
 describe('fullScreenOf', () => {
@@ -85,6 +113,53 @@ describe('leaveFullScreen', () => {
         await Promise.resolve()
         await Promise.resolve()
         expect(runs).toEqual([true])
+    })
+
+    it("ends the library's covering mode through its own button, at once", () => {
+        // No browser full screen (an iPhone's web view): the library's block covers the window.
+        // Hidden while on, it kept its placeholder and Space, and came back covering the window.
+        const p = page()
+        const block = libraryBlock(p, false)
+        const runs: boolean[] = []
+        leaveFullScreen(block.el, (left) => {
+            runs.push(left)
+            // The library has left when the text shows.
+            expect(block.on()).toBe(false)
+        })
+        expect([block.clicks, runs, p.calls, p.listeners()]).toEqual([
+            ['library button'],
+            [true],
+            [],
+            []
+        ])
+    })
+
+    it("ends the browser's mode through the library's button, then waits for the browser", () => {
+        const p = page()
+        const block = libraryBlock(p, true)
+        const runs: boolean[] = []
+        leaveFullScreen(block.el, (left) => runs.push(left))
+        // The library's leave() asked the browser, once; nothing shows before the browser left.
+        expect([block.clicks, block.on(), p.calls, runs]).toEqual([
+            ['library button'],
+            false,
+            ['exit'],
+            []
+        ])
+        p.change(null)
+        expect(runs).toEqual([true])
+        expect(p.listeners()).toEqual([])
+    })
+
+    it("leaves alone the library's button of a block that is not in full screen", () => {
+        const p = page()
+        const block = libraryBlock(p, false)
+        block.el.querySelector<HTMLElement>('.mn-tab-full')!.click()
+        block.clicks.length = 0
+        const runs: boolean[] = []
+        leaveFullScreen(block.el, (left) => runs.push(left))
+        // A click there would have put it in full screen.
+        expect([block.clicks, runs, p.calls]).toEqual([[], [false], []])
     })
 })
 

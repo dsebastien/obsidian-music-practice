@@ -29,8 +29,8 @@ export interface TextTabViewOptions {
 
 export interface TextTabView {
     /**
-     * Shows the text (true) or the tablature (false). The text waits until the drawing has left
-     * the browser's full screen, when it was in it.
+     * Shows the text (true) or the tablature (false). The drawing leaves the library's full
+     * screen first, when it is in it; in the browser's mode, the text waits until it has left.
      */
     show(text: boolean): void
     /** Whether the text shows. */
@@ -93,9 +93,11 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
         options.onShow?.(text)
     }
     /**
-     * The text replaces the drawing, which may be in the browser's full screen (**Text** is in
-     * its settings panel there): full screen ends first, else the hidden block would keep the
-     * window in it, with nothing that responds (see `leaveFullScreen`).
+     * The text replaces the drawing, which may be in full screen (**Text** is in its settings
+     * panel there), in either of the library's modes: full screen ends first, through the
+     * library's own button. Else the hidden block would keep the window in the browser's full
+     * screen, with nothing that responds, or stay in the library's covering mode, with its
+     * placeholder and its Space key (see `leaveFullScreen`).
      */
     const show = (text: boolean, focus = false) => {
         if (text) leaveFullScreen(el, (left) => swap(true, focus, left))

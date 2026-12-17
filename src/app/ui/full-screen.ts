@@ -1,10 +1,23 @@
 /**
- * The library's Full screen button puts a tab block in the browser's own full screen
- * (`requestFullscreen`). An app control that hides or replaces the block must leave it first:
- * a hidden element that stays the full screen element keeps the window in full screen, with
- * the rest of the page out of reach (no click, no focus) until Escape. music-notation 0.28.1
- * gives an app no way to leave its full screen, so this uses the platform's.
+ * The library's Full screen button puts a tab block in full screen, in one of two modes
+ * (music-notation 0.28.1, `fullScreenControl`): the browser's own (`requestFullscreen`), or,
+ * where the browser has none or refuses it (an iPhone's web view), a block that covers the
+ * window. An app control that hides or replaces the block must leave it first: a hidden element
+ * that stays the browser's full screen element keeps the window in full screen, with the rest of
+ * the page out of reach (no click, no focus) until Escape; a hidden block that stays in the
+ * library's mode keeps its placeholder in the note and its Space key, and comes back covering
+ * the window. The library gives an app no way to leave its full screen (`TabResult` has no full
+ * screen member), so this clicks the library's own button, which runs its `leave()`.
  */
+
+/**
+ * The class the library puts on a block in full screen, in both modes, and takes off in its
+ * `leave()` (music-notation 0.28.1: not exported).
+ */
+export const LIBRARY_FULL_SCREEN = 'mn-fullscreen'
+
+/** The library's Full screen button, in the block's bar: a click while on runs `leave()`. */
+export const LIBRARY_FULL_SCREEN_BUTTON = '.mn-tab-full'
 
 /** The document whose browser full screen holds `el` (or an element in it), else null. */
 export function fullScreenOf(el: HTMLElement): Document | null {
@@ -14,15 +27,24 @@ export function fullScreenOf(el: HTMLElement): Document | null {
 }
 
 /**
- * Leaves the browser's full screen that holds `el`, in `el`'s own document (a popout's), then
- * calls `next(true)`: once the browser has left it (`fullscreenchange`), after the library's own
- * handler, which puts the block back in the page. `next(false)` at once when `el` is not in full
- * screen. Refused (it never is in Obsidian), `next(true)` runs anyway: Escape still leaves.
+ * Leaves the full screen of `el`, the library's block, in either mode, then calls `next(true)`;
+ * `next(false)` at once when `el` is not in full screen.
+ * - In the library's full screen (its class), a click on its own button runs its `leave()`:
+ *   the placeholder goes, the block is back in the note, its Space key stops, and in the
+ *   browser's mode it leaves that full screen in its own document (a popout's).
+ * - Without the library's class but holding the browser's full screen: the platform's
+ *   `exitFullscreen()`; refused (it never is in Obsidian), `next(true)` runs anyway.
+ * In the browser's mode `next` waits for `fullscreenchange`, after the library's own handler;
+ * in the library's covering mode nothing is waited for: `leave()` is done when the click returns.
  */
 export function leaveFullScreen(el: HTMLElement, next: (left: boolean) => void): void {
     const doc = fullScreenOf(el)
+    const button = el.classList.contains(LIBRARY_FULL_SCREEN)
+        ? el.querySelector<HTMLElement>(LIBRARY_FULL_SCREEN_BUTTON)
+        : null
     if (!doc) {
-        next(false)
+        button?.click()
+        next(button !== null)
         return
     }
     let done = false
@@ -36,7 +58,8 @@ export function leaveFullScreen(el: HTMLElement, next: (left: boolean) => void):
         if (!fullScreenOf(el)) go()
     }
     doc.addEventListener('fullscreenchange', changed)
-    doc.exitFullscreen().catch(go)
+    if (button) button.click()
+    else doc.exitFullscreen().catch(go)
 }
 
 /**
