@@ -10,6 +10,8 @@
  * share the note and the line: the pane or embed, and the new text, tell them apart.
  */
 
+import type { Later } from './tab-drop'
+
 /** A block as drawn: where it is, and its text. */
 export interface BlockPlace {
     sourcePath: string
@@ -36,28 +38,47 @@ interface FocusRequest {
     from: HTMLElement
     doc: Document
     until: number
+    /** Ends the request when the user moves the focus out of the block that asked. */
+    onFocusIn: (event: FocusEvent) => void
 }
 
 export class KeepViewFocus {
     private request: FocusRequest | null = null
+    /** Set while the request's own block takes the focus (its `focusin` is no choice). */
+    private focusing = false
 
-    constructor(private readonly now: () => number = () => Date.now()) {}
+    constructor(
+        private readonly now: () => number = () => Date.now(),
+        /** Ends a request once it expired; null: a timer of the page's window (popouts too). */
+        private readonly wait: Later | null = null
+    ) {}
 
     /**
      * The block at `place`, drawn in `from`, writes its view, so its text becomes `expected`
      * (`withStaves`, as the note is written): the next block drawn at that place with that text
-     * takes the focus. Nothing is asked when the place is unknown.
+     * takes the focus. Nothing is asked when the place is unknown. Until then, a `focusin` on the
+     * page outside `from` ends the request: the user moved the focus on purpose (to the editor,
+     * another control, another tab block).
      */
     ask(place: BlockPlace | null, expected: string, from: HTMLElement): void {
-        this.request = place
-            ? {
-                  place,
-                  expected,
-                  from,
-                  doc: from.ownerDocument,
-                  until: this.now() + KEEP_VIEW_FOCUS_MS
-              }
-            : null
+        this.end()
+        if (!place) return
+        const request: FocusRequest = {
+            place,
+            expected,
+            from,
+            doc: from.ownerDocument,
+            until: this.now() + KEEP_VIEW_FOCUS_MS,
+            onFocusIn: (event) => {
+                if (this.focusing || from.contains(event.target as Node | null)) return
+                this.end(request)
+            }
+        }
+        this.request = request
+        request.doc.addEventListener('focusin', request.onFocusIn, true)
+        const expire = () => this.end(request)
+        if (this.wait) this.wait(expire, KEEP_VIEW_FOCUS_MS)
+        else request.doc.defaultView?.setTimeout(expire, KEEP_VIEW_FOCUS_MS)
     }
 
     /**
@@ -71,21 +92,36 @@ export class KeepViewFocus {
         const request = this.request
         if (!request || !place) return false
         if (this.now() > request.until) {
-            this.request = null
+            this.end()
             return false
         }
         if (doc !== request.doc || !samePlace(place, request)) return false
         if (!focusLost(doc, request.from)) {
-            this.request = null
+            this.end()
             return false
         }
-        if (!focus()) return false
-        this.request = null
+        this.focusing = true
+        let took: boolean
+        try {
+            took = focus()
+        } finally {
+            this.focusing = false
+        }
+        if (!took) return false
+        this.end()
         return true
     }
 
     /** Forgets the request (the plugin unloads). */
     clear(): void {
+        this.end()
+    }
+
+    /** Ends the request (`only` that one when given) and removes its listener. */
+    private end(only?: FocusRequest): void {
+        const request = this.request
+        if (!request || (only && request !== only)) return
+        request.doc.removeEventListener('focusin', request.onFocusIn, true)
         this.request = null
     }
 }

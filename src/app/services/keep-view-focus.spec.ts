@@ -7,11 +7,40 @@ import type { BlockPlace } from './keep-view-focus'
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
 
-/** A page: its body, and the element that has the focus. */
+/** A page: its body, the element that has the focus, and its `focusin` listeners. */
 function page() {
     const body = { isConnected: true }
-    const doc = { body, documentElement: {}, activeElement: body as unknown }
+    const listeners = new Set<(event: { target: unknown }) => void>()
+    const doc = {
+        body,
+        documentElement: {},
+        activeElement: body as unknown,
+        listeners,
+        addEventListener: (type: string, run: (event: { target: unknown }) => void) => {
+            if (type === 'focusin') listeners.add(run)
+        },
+        removeEventListener: (type: string, run: (event: { target: unknown }) => void) => {
+            if (type === 'focusin') listeners.delete(run)
+        },
+        /** The focus goes to `target`: `focusin` fires on the page. */
+        focusOn: (target: unknown) => {
+            doc.activeElement = target
+            for (const run of [...listeners]) run({ target })
+        }
+    }
     return { doc, asDoc: fake<Document>(doc) }
+}
+
+/** No expiry timer: these tests read the clock. */
+const noTimer = () => {}
+
+/** A timer the test runs by hand. */
+function timers() {
+    const waiting: { run: () => void; ms: number }[] = []
+    const wait = (run: () => void, ms: number) => {
+        waiting.push({ run, ms })
+    }
+    return { wait, waiting }
 }
 
 /** A block's element in `doc`: what it holds, for `contains`. */
@@ -40,7 +69,7 @@ const written = (line: number, place: Partial<BlockPlace> = {}) =>
 describe('KeepViewFocus (#165)', () => {
     it('gives the focus to the new block at the place that asked, once', () => {
         const { asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4), NEW, block(asDoc))
         const took: string[] = []
         expect(focus.settle(written(4), asDoc, () => took.push('settings') > 0)).toBe(true)
@@ -53,7 +82,7 @@ describe('KeepViewFocus (#165)', () => {
     it('leaves the focus to the blocks at other places, and in other notes or windows', () => {
         const { asDoc } = page()
         const other = page().asDoc
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4), NEW, block(asDoc))
         const took: string[] = []
         const settle = (place: BlockPlace, doc = asDoc) =>
@@ -72,7 +101,7 @@ describe('KeepViewFocus (#165)', () => {
         // A callout (or a list) is one section: both blocks have its first line.
         const { asDoc } = page()
         const first = ':4 3.6'
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(2), NEW, block(asDoc))
         const took: string[] = []
         const settle = (place: BlockPlace) =>
@@ -87,20 +116,24 @@ describe('KeepViewFocus (#165)', () => {
 
     it('leaves another pane on the same note alone: only the pane that asked', () => {
         const { asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4, { holder: pane }), NEW, block(asDoc))
         const took: string[] = []
         const settle = (holder: Element) =>
-            focus.settle(written(4, { holder }), asDoc, () => took.push(String(holder)) > 0)
+            focus.settle(
+                written(4, { holder }),
+                asDoc,
+                () => took.push(holder === pane ? 'pane' : 'other pane') > 0
+            )
         // Both panes draw the block again, the other one first.
         expect(settle(otherPane)).toBe(false)
         expect(settle(pane)).toBe(true)
-        expect(took).toEqual([String(pane)])
+        expect(took).toEqual(['pane'])
     })
 
     it('leaves the note and its embeds apart: only the embed, or the note, that asked', () => {
         const { asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         const took: string[] = []
         const settle = (holder: Element) =>
             focus.settle(
@@ -122,7 +155,7 @@ describe('KeepViewFocus (#165)', () => {
     it('waits for the copy that shows: a hidden copy cannot take the focus', () => {
         // A note in reading view also draws its live preview copy, hidden.
         const { asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4), NEW, block(asDoc))
         expect(focus.settle(written(4), asDoc, () => false)).toBe(false)
         expect(focus.settle(written(4), asDoc, () => true)).toBe(true)
@@ -131,7 +164,7 @@ describe('KeepViewFocus (#165)', () => {
     it('does nothing once the request expired', () => {
         const { asDoc } = page()
         let now = 1000
-        const focus = new KeepViewFocus(() => now)
+        const focus = new KeepViewFocus(() => now, noTimer)
         focus.ask(at(4), NEW, block(asDoc))
         now += KEEP_VIEW_FOCUS_MS + 1
         let called = false
@@ -145,7 +178,7 @@ describe('KeepViewFocus (#165)', () => {
 
     it('never takes the focus the user moved somewhere else', () => {
         const { doc, asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4), NEW, block(asDoc))
         // The user clicked in the editor before the new block was drawn.
         doc.activeElement = { isConnected: true }
@@ -161,7 +194,7 @@ describe('KeepViewFocus (#165)', () => {
     it('moves a focus left in the old block, or lost with it', () => {
         const { doc, asDoc } = page()
         const keep = { isConnected: true }
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(at(4), NEW, block(asDoc, [keep]))
         // Still on Keep this view, in the old block.
         doc.activeElement = keep
@@ -174,12 +207,92 @@ describe('KeepViewFocus (#165)', () => {
 
     it('asks nothing when the place is unknown, and forgets on clear', () => {
         const { asDoc } = page()
-        const focus = new KeepViewFocus(() => 0)
+        const focus = new KeepViewFocus(() => 0, noTimer)
         focus.ask(null, NEW, block(asDoc))
         expect(focus.settle(written(4), asDoc, () => true)).toBe(false)
         focus.ask(at(4), NEW, block(asDoc))
         focus.clear()
         expect(focus.settle(written(4), asDoc, () => true)).toBe(false)
+    })
+})
+
+describe('KeepViewFocus: a focus moved on purpose ends the request (#165)', () => {
+    it('drops the request when the focus goes outside the block that asked', () => {
+        const { doc, asDoc } = page()
+        const focus = new KeepViewFocus(() => 0, noTimer)
+        focus.ask(at(4), NEW, block(asDoc))
+        expect(doc.listeners.size).toBe(1)
+        // The user tabs to the editor, then the focus falls to the body as the old block goes.
+        doc.focusOn({ isConnected: true })
+        doc.focusOn(doc.body)
+        let called = false
+        expect(focus.settle(written(4), asDoc, () => (called = true))).toBe(false)
+        expect(called).toBe(false)
+        expect(doc.listeners.size).toBe(0)
+    })
+
+    it('drops it when the focus goes to another tab block, also one at the same place', () => {
+        const { doc, asDoc } = page()
+        const focus = new KeepViewFocus(() => 0, noTimer)
+        focus.ask(at(4), NEW, block(asDoc))
+        // Another block's Settings button, then that block goes with the redraw.
+        const other = { isConnected: true }
+        doc.focusOn(other)
+        other.isConnected = false
+        expect(focus.settle(written(4), asDoc, () => true)).toBe(false)
+        expect(doc.listeners.size).toBe(0)
+    })
+
+    it('keeps it while the focus moves inside the block that asked (its settings panel)', () => {
+        const { doc, asDoc } = page()
+        const button = { isConnected: true }
+        const focus = new KeepViewFocus(() => 0, noTimer)
+        focus.ask(at(4), NEW, block(asDoc, [button]))
+        doc.focusOn(button)
+        expect(doc.listeners.size).toBe(1)
+        // The old block goes, the focus with it: the new one takes it.
+        button.isConnected = false
+        expect(focus.settle(written(4), asDoc, () => true)).toBe(true)
+    })
+
+    it("doesn't count its own focus on the new block", () => {
+        const { doc, asDoc } = page()
+        const focus = new KeepViewFocus(() => 0, noTimer)
+        focus.ask(at(4), NEW, block(asDoc))
+        const settings = { isConnected: true }
+        expect(focus.settle(written(4), asDoc, () => (doc.focusOn(settings), true))).toBe(true)
+        expect(doc.activeElement).toBe(settings)
+    })
+
+    it('removes its listener when the request ends: used, expired, cleared, replaced', () => {
+        const { doc, asDoc } = page()
+        const other = page()
+        const { wait, waiting } = timers()
+        const focus = new KeepViewFocus(() => 0, wait)
+        // Used.
+        focus.ask(at(4), NEW, block(asDoc))
+        expect(waiting.map((w) => w.ms)).toEqual([KEEP_VIEW_FOCUS_MS])
+        expect(focus.settle(written(4), asDoc, () => true)).toBe(true)
+        expect(doc.listeners.size).toBe(0)
+        // Expired: its timer ends it, and a timer of an older request does nothing.
+        focus.ask(at(4), NEW, block(asDoc))
+        expect(doc.listeners.size).toBe(1)
+        waiting[0]!.run()
+        expect(doc.listeners.size).toBe(1)
+        waiting[1]!.run()
+        expect(doc.listeners.size).toBe(0)
+        expect(focus.settle(written(4), asDoc, () => true)).toBe(false)
+        // Cleared (the plugin unloads).
+        focus.ask(at(4), NEW, block(asDoc))
+        focus.clear()
+        expect(doc.listeners.size).toBe(0)
+        // Replaced by a request in another window.
+        focus.ask(at(4), NEW, block(asDoc))
+        focus.ask(at(4), NEW, block(other.asDoc))
+        expect([doc.listeners.size, other.doc.listeners.size]).toEqual([0, 1])
+        // An unknown place asks nothing and ends the request before it.
+        focus.ask(null, NEW, block(other.asDoc))
+        expect(other.doc.listeners.size).toBe(0)
     })
 })
 
@@ -232,7 +345,9 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
         )
         blocks.sync()
         const { doc, asDoc } = page()
-        Object.assign(doc, { defaultView: { getComputedStyle: () => ({ color: '' }) } })
+        Object.assign(doc, {
+            defaultView: { getComputedStyle: () => ({ color: '' }), setTimeout: () => 0 }
+        })
         /** One element per pane or embed, as on a page. */
         const holders = new Map<string, { name: string }>()
         const holderOf = (name: string) => {
