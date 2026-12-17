@@ -917,8 +917,10 @@ export class MusicPracticePlugin extends Plugin {
     /** A score's export menu in its player bar (#20): Guitar Pro 7, MIDI, print. */
     private decorateScore(result: TabResult, sourcePath: string): void {
         const bar = result.el.querySelector('.mn-tab-bar')
-        // instanceOf: the score may be in a popout window, with its own HTMLElement.
-        if (!bar?.instanceOf(HTMLElement) || !result.api) return
+        // No constructor check: the score may be in a popout window, with its own HTMLElement,
+        // and Obsidian before 1.16 (minAppVersion is lower) has no cross-window `instanceof`.
+        // createEl is on every Element.
+        if (!bar || !result.api) return
         const button = bar.createEl('button', {
             cls: 'mp-score-export',
             attr: {
@@ -963,7 +965,7 @@ export class MusicPracticePlugin extends Plugin {
      * Save BPM in the player bar of a tab in a learning note (#70): the tempo it plays at (the
      * score's tempo times the player's speed) goes to the note's current BPM, through Set BPM.
      */
-    private addSaveBpm(bar: HTMLElement, result: TabResult, sourcePath: string): void {
+    private addSaveBpm(bar: Element, result: TabResult, sourcePath: string): void {
         const item = this.items.items().find((i) => i.path === sourcePath)
         const api = result.api
         if (!item || !api) return
