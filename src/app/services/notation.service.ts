@@ -23,6 +23,7 @@ import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
+import { colorsOf, recolorTab } from './tab-colors'
 import type { TextTabView } from '../ui/text-tab-view'
 
 /** Tabs and scores, drawn by alphaTab through the library's tab entry (#15). */
@@ -207,6 +208,8 @@ class TabChild extends MarkdownRenderChild {
     private result: TabResult | null = null
     /** Whether `result` is drawn (its alphaTab worker has loaded). */
     private drawn = false
+    /** The colors `result` is drawn with (their key), to draw it again when the theme changes. */
+    private colors: string | null = null
     private loading: HTMLElement | null = null
     private gone = false
     /** Bumped at each draw, so a draw that finishes late after a newer one does nothing. */
@@ -303,6 +306,7 @@ class TabChild extends MarkdownRenderChild {
                 void result.ready.then(({ ok, line }) => {
                     if (this.gone || result !== this.result) return
                     this.drawn = ok
+                    if (ok) this.colors = JSON.stringify(colorsOf(result.el))
                     if (ok) this.host.decorate?.(result, this.sourcePath)
                     // A text tab alphaTab can't draw shows as code, as before (#84).
                     if (this.textTab) this.showText(result.el, ok, result.api)
@@ -348,6 +352,14 @@ class TabChild extends MarkdownRenderChild {
         if (this.result) dropTab(this.result, this.drawn)
         this.result = null
         this.drawn = false
+        this.colors = null
+    }
+
+    /** The theme changed: the drawing takes its colors, and what plays goes on (#165). */
+    recolor(): void {
+        const result = this.result
+        if (!result || !this.drawn || this.gone || !result.el.isConnected) return
+        this.colors = recolorTab(result, colorsOf(result.el), this.colors)
     }
 }
 
@@ -672,6 +684,14 @@ export class NotationBlocks {
      */
     redrawTabs(): void {
         for (const child of [...this.liveTabs]) child.redraw()
+    }
+
+    /**
+     * The theme or a CSS snippet changed (`css-change`): every tab on screen takes the new text
+     * color (alphaTab keeps the colors it drew with, #165), without stopping what plays.
+     */
+    recolorTabs(): void {
+        for (const child of [...this.liveTabs]) child.recolor()
     }
 
     /**
