@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { CLOSE_SETTINGS, textTabView } from './text-tab-view'
+import { textTabView } from './text-tab-view'
 
 /** What happened to the elements, in order: shown, hidden, focused. */
 const events: string[] = []
@@ -214,10 +214,10 @@ describe('textTabView (#84)', () => {
     it('lets the library close its settings panel on a click of Text (music-notation #201)', () => {
         // Without it the panel closed only when the focus left it: never on a touch tap that
         // gives no focus, nor in a window without the focus.
-        expect(CLOSE_SETTINGS).toBe('data-mn-close-settings')
         const { el, bar } = drawnBlock(true, true)
         view(el, { edit: () => {} })
-        expect(bar.find('mp-tab-show-text').attrs).toEqual({ [CLOSE_SETTINGS]: '' })
+        // The attribute on the Text button itself, by the name music-notation reads.
+        expect(bar.find('mp-tab-show-text').attrs).toEqual({ 'data-mn-close-settings': '' })
         // Only Text: the other buttons stay outside the panel.
         expect(bar.find('mp-tab-edit').attrs).toEqual({})
         expect(el.parentElement!.find('mp-tab-show-tab').attrs).toEqual({})

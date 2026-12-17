@@ -15,6 +15,8 @@ interface Drawing {
     calls: string[]
     colors: () => string
     settle: (value: Ready) => void
+    /** The drawing's element: on the page or not. */
+    el: { isConnected: boolean }
 }
 
 /**
@@ -30,6 +32,13 @@ async function setup() {
         ...real,
         renderTab: (_language: string, _source: string, host: HTMLElement) => {
             const calls: string[] = []
+            const el = {
+                ownerDocument: host.ownerDocument,
+                isConnected: true,
+                remove: () => calls.push('off the page'),
+                // A failed block shows its text under the message.
+                createEl: () => textNode()
+            }
             // alphaTab's Color: the alpha 0 to 255.
             const held = (css: string) => {
                 const [r, g, b, a] = css
@@ -54,6 +63,8 @@ async function setup() {
             const ready = new Promise<Ready>((resolve) => (settle = resolve))
             const api = {
                 settings: {
+                    // alphaTab draws without a worker here: a drop needs no wait.
+                    core: { useWorkers: false },
                     display: {
                         get resources() {
                             return resources()
@@ -70,9 +81,9 @@ async function setup() {
                 render: () => calls.push('render'),
                 pause: () => {}
             }
-            drawings.push({ calls, colors: () => made, settle })
+            drawings.push({ calls, colors: () => made, settle, el })
             return fake<TabResult>({
-                el: host,
+                el,
                 api,
                 ready,
                 focusSettings: () => false,
@@ -125,14 +136,20 @@ async function setup() {
         await flush()
         return drawings[drawings.length - 1]!
     }
+    /** The last drawing made (after a redraw). */
+    const last = () => drawings[drawings.length - 1]!
     return {
         blocks,
         draw,
+        last,
         setTheme: (color: string) => {
             theme = color
         }
     }
 }
+
+/** An element that takes children (the block text a failed tab shows). */
+const textNode = (): unknown => ({ createEl: () => textNode(), createSpan: () => textNode() })
 
 const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve()
@@ -154,6 +171,73 @@ describe('Tab colors and the theme (#165)', () => {
         expect(tab.colors()).toBe(LIGHT)
         // And knows it: the next css-change with the same theme draws nothing.
         tab.calls.length = 0
+        blocks.recolorTabs()
+        expect(tab.calls).toEqual([])
+    })
+})
+
+describe('A tab is drawn once alphaTab says so (#165)', () => {
+    it('is not drawn before ready, nor when ready says it failed: dropped as such', async () => {
+        const { blocks, draw, last } = await setup()
+        const tab = await draw()
+        // Drawn again before alphaTab drew it: its drawing leaves the page first (dropTab).
+        blocks.redrawTabs()
+        await flush()
+        expect(tab.calls).toEqual(['off the page', 'destroy'])
+        const failed = last()
+        failed.settle({ ok: false, error: 'bad alphaTex' })
+        await flush()
+        blocks.redrawTabs()
+        await flush()
+        expect(failed.calls).toEqual(['off the page', 'destroy'])
+    })
+
+    it('is drawn once ready says ok: dropped at once, with the colors of its API', async () => {
+        const { blocks, draw, last } = await setup()
+        const tab = await draw()
+        tab.settle({ ok: true, error: null })
+        await flush()
+        // Drawn in the colors it was made with: nothing drawn again for them.
+        expect(tab.calls).toEqual([])
+        blocks.redrawTabs()
+        await flush()
+        expect(tab.calls).toEqual(['destroy'])
+        // The new drawing starts again: not drawn.
+        const again = last()
+        expect(again).not.toBe(tab)
+        blocks.recolorTabs()
+        expect(again.calls).toEqual([])
+    })
+})
+
+describe('css-change: recolorTabs (#165)', () => {
+    it('draws again only the drawn tabs whose colors changed', async () => {
+        const { blocks, draw, setTheme } = await setup()
+        const drawn = await draw()
+        const loading = await draw(':4 3.6')
+        drawn.settle({ ok: true, error: null })
+        await flush()
+        // The same theme (a CSS snippet that changes no color): nothing is drawn again.
+        blocks.recolorTabs()
+        expect(drawn.calls).toEqual([])
+        // Another theme: the drawn tab takes it; the one not drawn yet is left alone.
+        setTheme(LIGHT)
+        blocks.recolorTabs()
+        expect(drawn.calls).toEqual([`colors ${LIGHT}`, 'updateSettings', 'render'])
+        expect(loading.calls).toEqual([])
+        // Once: a second css-change in that theme draws nothing.
+        drawn.calls.length = 0
+        blocks.recolorTabs()
+        expect(drawn.calls).toEqual([])
+    })
+
+    it('leaves a drawn tab that is off the page', async () => {
+        const { blocks, draw, setTheme } = await setup()
+        const tab = await draw()
+        tab.settle({ ok: true, error: null })
+        await flush()
+        tab.el.isConnected = false
+        setTheme(LIGHT)
         blocks.recolorTabs()
         expect(tab.calls).toEqual([])
     })

@@ -168,10 +168,11 @@ describe('dropTab (#165)', () => {
     it('destroys it at once when alphaTab draws without a worker', () => {
         const at = alphaTab(false)
         const { result, state } = drawing(at.api)
-        const { wait } = timers()
+        const { wait, waiting } = timers()
         dropTab(result, false, wait)
         expect(state.destroyed).toBe(1)
         expect(at.renderer.renders).toEqual([])
+        expect(waiting).toEqual([])
     })
 
     it('looks for the API on the next task when it is not made yet', async () => {

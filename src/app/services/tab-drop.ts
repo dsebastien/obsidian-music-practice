@@ -75,7 +75,7 @@ export function dropTab(
     if (result.api) look()
     // The library makes alphaTab's API a microtask after renderTab.
     else wait(look, 0)
-    wait(destroy, DROP_LIMIT_MS)
+    if (!done) wait(destroy, DROP_LIMIT_MS)
 }
 
 /**
