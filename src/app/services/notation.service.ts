@@ -24,6 +24,7 @@ import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
 import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
+import { onNextStyleChange } from './theme-watch'
 import { KeepViewFocus, blockHolder } from './keep-view-focus'
 import type { BlockPlace } from './keep-view-focus'
 import type { TextTabView } from '../ui/text-tab-view'
@@ -378,6 +379,11 @@ class TabChild extends MarkdownRenderChild {
         this.colors = null
     }
 
+    /** The document the block is in (a popout's, for a note in a popout window). */
+    get document(): Document {
+        return this.containerEl.ownerDocument
+    }
+
     /** The theme changed: the drawing takes its colors, and what plays goes on (#165). */
     recolor(): void {
         const result = this.result
@@ -495,6 +501,8 @@ export class NotationBlocks {
     private readonly liveTabs = new Set<TabChild>()
     /** The block that wrote its view (Keep this view): the new block there takes the focus. */
     private readonly keepFocus = new KeepViewFocus()
+    /** Stops each wait for a theme change to reach a window (`recolorTabs`). */
+    private themeWatch: (() => void)[] = []
 
     constructor(
         private readonly plugin: NotationHost,
@@ -743,7 +751,25 @@ export class NotationBlocks {
      * color (alphaTab keeps the colors it drew with, #165), without stopping what plays.
      */
     recolorTabs(): void {
-        for (const child of [...this.liveTabs]) child.recolor()
+        const tabs = [...this.liveTabs]
+        for (const child of tabs) child.recolor()
+        // A popout window takes the theme after the event (see `onNextStyleChange`): its tabs
+        // are read again once its styles change. Nothing is drawn again where the colors are
+        // the same (the main window, already right).
+        this.stopThemeWatch()
+        for (const doc of new Set(tabs.map((child) => child.document)))
+            this.themeWatch.push(
+                onNextStyleChange(doc, () => {
+                    for (const child of [...this.liveTabs])
+                        if (child.document === doc) child.recolor()
+                })
+            )
+    }
+
+    /** Stops waiting for the theme to reach the windows. */
+    private stopThemeWatch(): void {
+        for (const stop of this.themeWatch) stop()
+        this.themeWatch = []
     }
 
     /**
@@ -751,6 +777,7 @@ export class NotationBlocks {
      * rendered by a disabled plugin, with their players and loops).
      */
     unload(): void {
+        this.stopThemeWatch()
         for (const child of this.liveTabs) child.free()
         for (const child of this.live) child.free()
         this.liveTabs.clear()

@@ -118,11 +118,38 @@ async function setup() {
         defaultView: { getComputedStyle: () => ({ color: theme }) },
         createElement: () => ({ getContext: () => null })
     }
+    /**
+     * A popout window's page: its own text color, which Obsidian sets after css-change
+     * (`applyTheme`), and observers of its styles, told then.
+     */
+    let popoutTheme = DARK
+    const observers: { run: () => void; on: boolean }[] = []
+    const popout = {
+        body: {},
+        head: {},
+        defaultView: {
+            getComputedStyle: () => ({ color: popoutTheme }),
+            MutationObserver: class {
+                private readonly entry: { run: () => void; on: boolean }
+                constructor(run: () => void) {
+                    this.entry = { run, on: false }
+                    observers.push(this.entry)
+                }
+                observe() {
+                    this.entry.on = true
+                }
+                disconnect() {
+                    this.entry.on = false
+                }
+            }
+        },
+        createElement: () => ({ getContext: () => null })
+    }
     /** Draws a tab block; resolves once renderTab was called. */
-    const draw = async (source = ':4 0.6 2.5') => {
+    const draw = async (source = ':4 0.6 2.5', page: unknown = doc) => {
         const el = fake<HTMLElement>({
             isConnected: true,
-            ownerDocument: doc,
+            ownerDocument: page,
             closest: () => null,
             createDiv: () => ({ remove: () => {} }),
             onWindowMigrated: () => () => {}
@@ -144,7 +171,15 @@ async function setup() {
         last,
         setTheme: (color: string) => {
             theme = color
-        }
+        },
+        popout,
+        /** Obsidian copies the theme into the popout: its styles change. */
+        applyPopoutTheme: (color: string) => {
+            popoutTheme = color
+            for (const observer of [...observers]) if (observer.on) observer.run()
+        },
+        /** The observers still waiting. */
+        waiting: () => observers.filter((o) => o.on).length
     }
 }
 
@@ -229,6 +264,38 @@ describe('css-change: recolorTabs (#165)', () => {
         drawn.calls.length = 0
         blocks.recolorTabs()
         expect(drawn.calls).toEqual([])
+    })
+
+    it("recolors a popout's tab once the theme reached the popout, after css-change", async () => {
+        // Obsidian copies the theme into a popout after the event: read then, a popout tab kept
+        // the previous theme's colors.
+        const { blocks, draw, setTheme, popout, applyPopoutTheme, waiting } = await setup()
+        const main = await draw()
+        const pop = await draw(':4 3.6', popout)
+        main.settle({ ok: true, error: null })
+        pop.settle({ ok: true, error: null })
+        await flush()
+        setTheme(LIGHT)
+        blocks.recolorTabs()
+        // The main window has the theme: its tab takes it; the popout still has the old one.
+        expect(main.calls).toEqual([`colors ${LIGHT}`, 'updateSettings', 'render'])
+        expect(pop.calls).toEqual([])
+        main.calls.length = 0
+        applyPopoutTheme(LIGHT)
+        expect(pop.calls).toEqual([`colors ${LIGHT}`, 'updateSettings', 'render'])
+        expect(main.calls).toEqual([])
+        expect(pop.colors()).toBe(LIGHT)
+        // Once: the popout's next style change is not waited for.
+        expect(waiting()).toBe(0)
+        pop.calls.length = 0
+        applyPopoutTheme(DARK)
+        expect(pop.calls).toEqual([])
+        // A new css-change stops the previous wait; the plugin's unload stops the last one.
+        blocks.recolorTabs()
+        blocks.recolorTabs()
+        expect(waiting()).toBe(1)
+        blocks.unload()
+        expect(waiting()).toBe(0)
     })
 
     it('leaves a drawn tab that is off the page', async () => {
