@@ -288,7 +288,7 @@ export const settingsEn = {
         'A light that flashes on each beat, the accented beats in another color: for noisy rooms.',
     'settings.item.clickSound.name': 'Sound',
     'settings.item.clickSound.desc':
-        'The click of the metronome, of the count-ins of the players and of the chord change drill. The backing loop uses it only with Playback → Sound on the light synthesizer: with the sound pack or the built-in soundfont, the backing loop uses its own click for now. A new choice plays two bars.',
+        'The click of the metronome, of the count-ins of the players, of the chord change drill, of the backing loop and of the strumming patterns, picking patterns, progressions and chord charts, whatever Playback → Sound is. Tabs and scores keep their own click. A new choice plays two bars.',
     'settings.item.accentVolume.name': 'Accent volume',
     'settings.item.accentVolume.desc':
         'From 0 to 1, a share of the volume (1 by default). Beats play at 0.7.',
