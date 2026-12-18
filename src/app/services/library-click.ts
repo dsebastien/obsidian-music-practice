@@ -10,6 +10,7 @@ import type { Click, ClickSound as LibraryClickSound } from '@dsebastien/music-n
 import {
     clickLevel,
     createDefaultMetronomeSettings,
+    knownTickKind,
     type MetronomeSettings,
     type TickKind
 } from '../domain/metronome'
@@ -33,7 +34,8 @@ export function clickLevelOf(kind: TickKind, level: number, settings: MetronomeS
 
 /**
  * The library's `clickSound` in the metronome's sound, read at each click, at `clickLevelOf`.
- * The library's kinds are the plugin's, name for name (pinned by a spec).
+ * The library's kinds are the plugin's, name for name (pinned by a spec); a kind the plugin
+ * doesn't know (a later library's) plays as a beat.
  */
 export function libraryClick(
     settings: () => MetronomeSettings,
@@ -41,13 +43,14 @@ export function libraryClick(
 ): LibraryClickSound {
     return (click: Click): void => {
         const metronome = settings()
+        const kind = knownTickKind(click.kind)
         play(
             click.context,
             click.destination,
             metronome.sound,
-            click.kind,
+            kind,
             click.time,
-            clickLevelOf(click.kind, click.level, metronome)
+            clickLevelOf(kind, click.level, metronome)
         )
     }
 }

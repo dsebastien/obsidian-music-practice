@@ -3,7 +3,7 @@
  * no download. Each kind of click (accent, beat, subdivision, count-in) has its own pitch or
  * timbre, so they stay apart at any level. Every sound starts exactly at `at` on the audio clock.
  */
-import type { ClickSound, TickKind } from '../domain/metronome'
+import { knownTickKind, type ClickSound, type TickKind } from '../domain/metronome'
 
 /** A tone of a voice: a wave, its pitch (with a drop for drums) and its share of the level. */
 interface Tone {
@@ -288,7 +288,8 @@ function voice(
 
 /**
  * Plays one click of `sound` at `at` (seconds on the context's clock) into `destination`, at
- * `level` (0 to 1). Returns its sources, to stop them early.
+ * `level` (0 to 1). Returns its sources, to stop them early. A kind it doesn't know (a later
+ * library's) plays as a beat.
  */
 export function playClick(
     context: BaseAudioContext,
@@ -298,6 +299,7 @@ export function playClick(
     at: number,
     level: number
 ): AudioScheduledSourceNode[] {
-    if (sound === 'beep') return beep(context, destination, kind, at, level)
-    return voice(context, destination, VOICES[sound][kind], at, level)
+    const known = knownTickKind(kind)
+    if (sound === 'beep') return beep(context, destination, known, at, level)
+    return voice(context, destination, VOICES[sound][known], at, level)
 }

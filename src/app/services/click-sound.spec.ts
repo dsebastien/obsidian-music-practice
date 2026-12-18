@@ -110,6 +110,29 @@ describe('the beep (#161): the first versions click, unchanged', () => {
     })
 })
 
+describe('a kind of click the plugin does not know (a later library may add one)', () => {
+    const unknown = fake<TickKind>('roll')
+
+    for (const sound of CLICK_SOUNDS) {
+        it(`${sound}: plays it as a plain beat, without throwing`, () => {
+            const asked = recorder()
+            let sources: AudioScheduledSourceNode[] = []
+            expect(() => {
+                sources = playClick(asked.context, destination, sound, unknown, 2, 0.5)
+            }).not.toThrow()
+            expect(sources.length).toBeGreaterThan(0)
+            const starts = asked.calls.flatMap((c) => c.calls.filter((x) => x[0] === 'start'))
+            expect(starts).toEqual(sources.map(() => ['start', 2]))
+            // Every value set is a number: no pitch of an unknown kind (undefined).
+            for (const call of asked.calls.flatMap((c) => c.calls))
+                for (const value of call.slice(1)) expect(Number.isFinite(value)).toBe(true)
+            const beat = recorder()
+            playClick(beat.context, destination, sound, 'beat', 2, 0.5)
+            expect(asked.calls).toEqual(beat.calls)
+        })
+    }
+})
+
 describe('every other sound (#161)', () => {
     const sounds = CLICK_SOUNDS.filter((s) => s !== 'beep')
 

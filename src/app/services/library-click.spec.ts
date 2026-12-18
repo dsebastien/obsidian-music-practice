@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { lightPlayer, type Click, type ClickKind, type NoteEvent } from '@dsebastien/music-notation'
 import {
+    CLICK_SOUNDS,
     createDefaultMetronomeSettings,
     type ClickSound,
     type MetronomeSettings,
@@ -107,6 +108,70 @@ describe('libraryClick: the metronome sound for the clicks the library plays (#1
         void click(given('beat', 1.5))
         expect(played.map((p) => p.sound)).toEqual(['hiHat', 'lowDrum'])
     })
+
+    it('hands a kind it does not know (a later library may add one) as a plain beat', () => {
+        const { click, played } = harness({ sound: 'woodBlock' })
+        void click(given(fake<ClickKind>('roll'), 2, 0.4))
+        expect(played).toEqual([
+            { destination, sound: 'woodBlock', kind: 'beat', at: 2, level: 0.4 }
+        ])
+    })
+})
+
+/**
+ * An audio context that records the start of every source and every value set on a node, and
+ * takes any other call: enough for the plugin's real sounds.
+ */
+function soundContext() {
+    const starts: number[] = []
+    const values: unknown[] = []
+    const callable = (): unknown =>
+        new Proxy(() => {}, {
+            get: (_target, prop) => {
+                if (prop === 'then') return undefined
+                if (prop === 'start') return (at: number) => starts.push(at)
+                if (prop === 'getChannelData') return () => new Float32Array(16)
+                return callable()
+            },
+            apply: () => callable(),
+            set: (_target, _prop, value) => {
+                values.push(value)
+                return true
+            }
+        })
+    const context = fake<BaseAudioContext>({
+        sampleRate: 48000,
+        createGain: callable,
+        createOscillator: callable,
+        createBiquadFilter: callable,
+        createBufferSource: callable,
+        createBuffer: callable
+    })
+    return { context, starts, values }
+}
+
+describe('libraryClick with a kind of click it does not know, in every sound', () => {
+    for (const sound of CLICK_SOUNDS) {
+        it(`${sound}: schedules a click at its time, without throwing`, () => {
+            const { context: audio, starts, values } = soundContext()
+            const click = libraryClick(() => ({ ...createDefaultMetronomeSettings(), sound }))
+            expect(() => {
+                void click({
+                    kind: fake<ClickKind>('roll'),
+                    time: 2,
+                    level: 0.4,
+                    context: audio,
+                    destination
+                })
+            }).not.toThrow()
+            expect(starts.length).toBeGreaterThan(0)
+            for (const at of starts) expect(at).toBe(2)
+            // Numbers and wave or filter types only: no pitch of an unknown kind (undefined).
+            for (const value of values)
+                if (typeof value === 'number' || value === undefined)
+                    expect(Number.isFinite(value)).toBe(true)
+        })
+    }
 })
 
 /**
