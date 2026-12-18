@@ -293,7 +293,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
         'Une lumière qui clignote à chaque temps, les temps accentués dans une autre couleur : pour les salles bruyantes.',
     'settings.item.clickSound.name': 'Son',
     'settings.item.clickSound.desc':
-        "Le clic du métronome, des décomptes des lecteurs, de l'exercice de changements d'accords, de la boucle d'accompagnement et des rythmiques, motifs de picking, progressions et grilles d'accords, quel que soit Lecture → Son. Les tablatures et les partitions gardent leur propre clic. Un nouveau choix joue deux mesures.",
+        "Le clic du métronome, des décomptes des lecteurs, de l'exercice de changements d'accords, de la boucle d'accompagnement et des rythmiques, motifs de picking, progressions et grilles d'accords, quel que soit Lecture → Son. Quand l'ordinateur est très occupé, un clic peut manquer un instant, et les notes continuent. Les tablatures et les partitions gardent leur propre clic. Un nouveau choix joue deux mesures.",
     'settings.item.accentVolume.name': "Volume de l'accent",
     'settings.item.accentVolume.desc':
         'De 0 à 1, une part du volume (1 par défaut). Les temps jouent à 0,7.',

@@ -67,3 +67,14 @@ describe('libraryLanguage', () => {
         expect(libraryLanguage()).toBe('fr')
     })
 })
+
+describe('the Sound setting of the metronome', () => {
+    it('says that a click can be left out when the computer is very busy, in English and French', () => {
+        expect(messageIn('en', 'settings.item.clickSound.desc')).toContain(
+            'When the computer is very busy, a click can be left out for a moment, and the notes go on.'
+        )
+        expect(messageIn('fr', 'settings.item.clickSound.desc')).toContain(
+            "Quand l'ordinateur est très occupé, un clic peut manquer un instant, et les notes continuent."
+        )
+    })
+})
