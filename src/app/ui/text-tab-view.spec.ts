@@ -228,9 +228,11 @@ describe('textTabView (#84)', () => {
         expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
     })
 
-    it('closes whichever panel of the bar is open, Settings or Tracks, before the text shows', () => {
-        // music-notation 0.29.0: the attribute closes only the panel Text is in; the Tracks
-        // panel of a tab with several tracks would stay open, hidden with the drawing.
+    it('calls the closePanels it is given before the text shows on a click of Text, not on a redraw', () => {
+        // The order and the call only: closePanels here is a stand-in, not the library's. The
+        // library's closes whichever panel is open, Settings or Tracks (music-notation 0.29.0):
+        // the attribute closes only the panel Text is in, and the Tracks panel of a tab with
+        // several tracks would stay open, hidden with the drawing.
         const { el, bar } = drawnBlock(false)
         view(el, { closePanels: () => events.push('close panels') })
         events.length = 0

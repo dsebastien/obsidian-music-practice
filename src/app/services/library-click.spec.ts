@@ -17,7 +17,8 @@ const SAME_KINDS: Same<ClickKind, TickKind> = true
 const KINDS: readonly ClickKind[] = ['accent', 'beat', 'sub', 'count']
 
 interface Played {
-    destination: unknown
+    context: BaseAudioContext
+    destination: AudioNode
     sound: ClickSound
     kind: TickKind
     at: number
@@ -29,8 +30,8 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
     const played: Played[] = []
     const click = libraryClick(
         () => config,
-        (_context, destination, sound, kind, at, level) => {
-            played.push({ destination, sound, kind, at, level })
+        (context, destination, sound, kind, at, level) => {
+            played.push({ context, destination, sound, kind, at, level })
             return []
         }
     )
@@ -55,12 +56,18 @@ describe('libraryClick: the metronome sound for the clicks the library plays (#1
         expect(played.map((p) => p.kind)).toEqual(['accent', 'beat', 'sub', 'count'])
     })
 
-    it('plays the chosen sound at the time it is given, into the node it is given', () => {
+    it('plays the chosen sound on the context, at the time and into the node it is given', () => {
         const { click, played } = harness({ sound: 'cowbell' })
         void click(given('accent', 3.25))
-        expect(played).toEqual([
-            { destination, sound: 'cowbell', kind: 'accent', at: 3.25, level: 0.46 }
-        ])
+        expect(played).toHaveLength(1)
+        const [one] = played
+        // The very objects handed, not look-alikes: a click on another context, or into the
+        // speakers (`context.destination`), would be out of time or past the notes' volume.
+        expect(one?.context).toBe(context)
+        expect(one?.destination).toBe(destination)
+        expect(one?.destination).not.toBe(context.destination)
+        expect(one?.at).toBe(3.25)
+        expect(one).toMatchObject({ sound: 'cowbell', kind: 'accent', level: 0.46 })
     })
 
     it("plays the plugin's beep with the beep, so one choice is one sound everywhere", () => {
@@ -113,7 +120,7 @@ describe('libraryClick: the metronome sound for the clicks the library plays (#1
         const { click, played } = harness({ sound: 'woodBlock' })
         void click(given(fake<ClickKind>('roll'), 2, 0.4))
         expect(played).toEqual([
-            { destination, sound: 'woodBlock', kind: 'beat', at: 2, level: 0.4 }
+            { context, destination, sound: 'woodBlock', kind: 'beat', at: 2, level: 0.4 }
         ])
     })
 })
@@ -186,7 +193,11 @@ function lightWindow(now: number) {
             set: () => true
         })
     const speakers = { speakers: true }
+    const made: unknown[] = []
     class Context {
+        constructor() {
+            made.push(this)
+        }
         currentTime = now
         sampleRate = 48000
         destination = speakers
@@ -204,13 +215,13 @@ function lightWindow(now: number) {
         setTimeout: () => 0,
         clearTimeout: () => {}
     })
-    return { win, speakers }
+    return { win, speakers, made }
 }
 
 describe("libraryClick through the library's light synthesizer", () => {
-    it('gets the time on the clock the notes play on, and their node, never the speakers', () => {
-        const { win, speakers } = lightWindow(7)
-        const clicks: Click[] = []
+    it("plays on the notes' context, at their clock's time, into their node, never the speakers", () => {
+        const { win, speakers, made } = lightWindow(7)
+        const { click, played } = harness({ sound: 'rimClick' })
         const events: NoteEvent[] = [
             { midi: 40, time: 0, duration: 0.4 },
             { midi: 88, time: 0, duration: 0.05, velocity: 92, kind: 'click' },
@@ -220,14 +231,23 @@ describe("libraryClick through the library's light synthesizer", () => {
             sound: 'guitar',
             volume: 0.5,
             effects: { dry: true },
-            clickSound: (click) => {
-                clicks.push(click)
-            }
+            clickSound: click
         })
-        expect(clicks.map((c) => c.kind)).toEqual(['accent', 'beat'])
+        expect(made).toHaveLength(1)
+        expect(played.map((p) => [p.sound, p.kind])).toEqual([
+            ['rimClick', 'accent'],
+            ['rimClick', 'beat']
+        ])
+        for (const p of played) {
+            expect(p.context).toBe(fake<BaseAudioContext>(made[0]))
+            expect(p.destination).not.toBe(fake<AudioNode>(speakers))
+            expect(p.destination).toBeDefined()
+        }
         // The library's lead before the first note, then the click's own time in the pass.
-        expect(clicks[0]?.time).toBeCloseTo(7.05, 9)
-        expect(clicks[1]?.time).toBeCloseTo(7.55, 9)
-        for (const c of clicks) expect(c.destination).not.toBe(speakers)
+        expect(played[0]?.at).toBeCloseTo(7.05, 9)
+        expect(played[1]?.at).toBeCloseTo(7.55, 9)
+        // The tick's level from the velocity (0.5 × velocity / 100), at the default shares.
+        expect(played[0]?.level).toBeCloseTo(0.46, 9)
+        expect(played[1]?.level).toBeCloseTo(0.38, 9)
     })
 })
