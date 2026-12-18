@@ -31,10 +31,13 @@ export interface BackingModalDeps {
     track: BackingTrack
     /** Read at each start: the count-in, the trainer's step and bars, the volume (0 to 1). */
     settings: () => { countIn: boolean; trainerStep: number; trainerBars: number; volume: number }
-    /** Read at each start: the player of the window it plays in, the sound, the voicings. */
+    /**
+     * Read at each start: the player of the window it plays in, the sound, the voicings, the
+     * metronome's click.
+     */
     playing: (
         source: BackingSource
-    ) => Pick<BackingRequest, 'player' | 'window' | 'sound' | 'voicings'>
+    ) => Pick<BackingRequest, 'player' | 'window' | 'sound' | 'voicings' | 'clickSound'>
     /** Set BPM for the note (a learning note only), offering the tempo reached. */
     saveBpm?: (bpm: number) => void
 }

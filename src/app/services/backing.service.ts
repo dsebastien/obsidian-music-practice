@@ -4,6 +4,7 @@
  */
 import {
     playProgression,
+    type ClickSound,
     type NotePlayer,
     type ProgressionChordInput,
     type ProgressionHandle,
@@ -30,6 +31,8 @@ export interface BackingRequest {
     volume: number
     trainer: Trainer | null
     player?: NotePlayer
+    /** The metronome's click for the clicks and the count-in, on every engine (#161). */
+    clickSound?: ClickSound
     window?: Window
     sound?: Sound
     voicings?: VoicingLookup
@@ -96,6 +99,7 @@ export class BackingTrack {
             loop: request.loop,
             volume: request.volume,
             ...(request.player ? { player: request.player } : {}),
+            ...(request.clickSound ? { clickSound: request.clickSound } : {}),
             ...(request.window ? { window: request.window } : {}),
             ...(request.sound ? { sound: request.sound } : {}),
             ...(request.voicings ? { voicings: request.voicings } : {}),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { layoutDefaults } from './notation-layout'
+import { layoutDefaults, tabsRedrawn } from './notation-layout'
 import { setLanguage } from '../i18n/i18n'
 
 describe('layoutDefaults', () => {
@@ -62,5 +62,30 @@ describe('layoutDefaults', () => {
         } as const
         expect('rootMark' in layoutDefaults(layout)).toBe(false)
         expect(layoutDefaults({ ...layout, rootMark: 'shape' }).rootMark).toBe('shape')
+    })
+})
+
+describe('tabsRedrawn: tabs and scores on screen are drawn again', () => {
+    const before = {
+        playback: { engine: 'light' as const },
+        notationLayout: { leftHanded: false }
+    }
+
+    it('when Left-handed changes, as the diagrams are, so the fretboard of an open tab follows', () => {
+        expect(tabsRedrawn(before, { ...before, notationLayout: { leftHanded: true } })).toBe(true)
+        expect(tabsRedrawn({ ...before, notationLayout: { leftHanded: true } }, before)).toBe(true)
+    })
+
+    it('when the sound engine changes (#100)', () => {
+        expect(tabsRedrawn(before, { ...before, playback: { engine: 'soundfont' } })).toBe(true)
+    })
+
+    it('not for anything else: a redraw stops what plays', () => {
+        expect(
+            tabsRedrawn(before, {
+                playback: { engine: 'light' },
+                notationLayout: { leftHanded: false }
+            })
+        ).toBe(false)
     })
 })

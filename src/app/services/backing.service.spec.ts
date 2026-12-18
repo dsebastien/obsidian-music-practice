@@ -169,6 +169,16 @@ describe('BackingTrack', () => {
         expect(track.state.bpm).toBe(72)
     })
 
+    it("plays its clicks and count-in in the metronome's sound when given one (#161)", () => {
+        const { calls, play } = fakePlay()
+        const track = new BackingTrack(play)
+        const clickSound = (): void => {}
+        track.start(request({ clickSound }))
+        expect(calls[0]!.options.clickSound).toBe(clickSound)
+        track.start(request())
+        expect('clickSound' in calls[1]!.options).toBe(false)
+    })
+
     it('changes click, volume and loop from the next pass', () => {
         const { calls, play } = fakePlay()
         const track = new BackingTrack(play)

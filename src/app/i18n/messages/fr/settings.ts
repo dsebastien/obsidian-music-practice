@@ -191,7 +191,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
         "Les tonalités, leurs relatives mineures et les accords d'une tonalité sur la roue.",
     'settings.item.leftHanded.name': 'Gaucher',
     'settings.item.leftHanded.desc':
-        "Inverse les diagrammes d'accords de guitare et les manches (la corde grave à droite). Un bloc peut en décider autrement avec « hand: right ».",
+        "Inverse les diagrammes d'accords de guitare et les manches (la corde grave à droite), et le Manche des tablatures et des partitions (le sillet à droite). Un bloc peut en décider autrement avec « hand: right ».",
     'settings.item.chordOrientation.name': "Orientation des diagrammes d'accords",
     'settings.item.chordOrientation.desc':
         'Vertical : le sillet en haut. Horizontal : les cordes en travers, corde aiguë en haut, comme dans les tablatures.',
@@ -293,7 +293,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
         'Une lumière qui clignote à chaque temps, les temps accentués dans une autre couleur : pour les salles bruyantes.',
     'settings.item.clickSound.name': 'Son',
     'settings.item.clickSound.desc':
-        "Le clic du métronome, des décomptes des lecteurs et de l'exercice de changements d'accords. La boucle d'accompagnement ne l'utilise qu'avec Lecture → Son sur le synthétiseur léger : avec le pack de sons ou la soundfont intégrée, la boucle utilise pour l'instant son propre clic. Un nouveau choix joue deux mesures.",
+        "Le clic du métronome, des décomptes des lecteurs, de l'exercice de changements d'accords, de la boucle d'accompagnement et des rythmiques, motifs de picking, progressions et grilles d'accords, quel que soit Lecture → Son. Quand l'ordinateur est très occupé, un clic peut manquer un instant, et les notes continuent. Les tablatures et les partitions gardent leur propre clic. Un nouveau choix joue deux mesures.",
     'settings.item.accentVolume.name': "Volume de l'accent",
     'settings.item.accentVolume.desc':
         'De 0 à 1, une part du volume (1 par défaut). Les temps jouent à 0,7.',

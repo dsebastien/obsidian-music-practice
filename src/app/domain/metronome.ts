@@ -10,6 +10,15 @@ export type Subdivision = 1 | 2 | 3 | 4
 /** `count`: a count-in click, before the first bar (#77). */
 export type TickKind = 'accent' | 'beat' | 'sub' | 'count'
 
+export const TICK_KINDS: readonly TickKind[] = ['accent', 'beat', 'sub', 'count']
+
+/**
+ * `kind` when the plugin knows it, else a plain beat: a later library may hand a kind of click
+ * the plugin has no sound for.
+ */
+export const knownTickKind = (kind: string): TickKind =>
+    TICK_KINDS.find((known) => known === kind) ?? 'beat'
+
 /** Count-in bars: none to 4 (#77). */
 export const MAX_COUNT_IN_BARS = 4
 

@@ -6,6 +6,7 @@
 import { GUITAR_TONES, guitarToneOf } from '@dsebastien/music-notation'
 import type {
     AmpOptions,
+    ClickSound,
     Engine,
     GuitarTone,
     NotePlayer,
@@ -227,12 +228,15 @@ export function playOptions(
     engines: PlayOptions['engines'],
     current?: () => PlaybackSettings,
     /** The guitar that plays, read at each play (#108): the note's own, else the setting's. */
-    guitar?: () => GuitarSound
+    guitar?: () => GuitarSound,
+    /** The metronome's click for the bars that click, on every engine (#161). */
+    clickSound?: ClickSound
 ): PlayOptions | false {
     if (!settings.enabled) return false
     return {
         ...(engines ? { engines, engine: libraryEngine(settings.engine) } : {}),
         ...(guitar ? { guitar } : {}),
+        ...(clickSound ? { clickSound } : {}),
         volume: current ? () => volumeOf(current()) : volumeOf(settings),
         ...effectOptions(current ?? (() => settings)),
         bpm: settings.bpm,

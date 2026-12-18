@@ -25,6 +25,12 @@ export interface TextTabViewOptions {
     drawn: boolean
     /** Called when the text shows (true) or the tablature (false). */
     onShow?: (text: boolean) => void
+    /**
+     * Closes whichever panel of the bar is open, Settings or Tracks (music-notation 0.29.0,
+     * `closePanels()`), on a click of **Text**: `CLOSE_SETTINGS` closes only the panel Text is
+     * in, and a Tracks panel would stay open, hidden with the drawing.
+     */
+    closePanels?: () => void
 }
 
 export interface TextTabView {
@@ -111,7 +117,10 @@ export function textTabView(el: HTMLElement, options: TextTabViewOptions): TextT
     if (edit) button(actions, 'mp-tab-convert', t('texttab.editAlphaTex'), edit)
 
     if (bar) {
-        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => show(true, true))
+        const text = button(bar, 'mp-tab-show-text', t('texttab.text'), () => {
+            options.closePanels?.()
+            show(true, true)
+        })
         showText = text
         text.title = t('texttab.textTitle')
         // The library closes its panel first; the handler then moves the focus to Show as tab.

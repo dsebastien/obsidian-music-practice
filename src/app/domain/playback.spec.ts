@@ -75,6 +75,20 @@ describe('playOptions', () => {
         expect((volume as () => number)()).toBe(1)
     })
 
+    it("gives the bars the metronome's click when given one (#161)", () => {
+        const clickSound = (): void => {}
+        const options = playOptions(
+            createDefaultPlayback(),
+            player,
+            undefined,
+            undefined,
+            clickSound
+        )
+        expect(options && options.clickSound).toBe(clickSound)
+        const without = playOptions(createDefaultPlayback(), player)
+        expect(without && 'clickSound' in without).toBe(false)
+    })
+
     it('is off when playback is turned off', () => {
         expect(playOptions({ ...createDefaultPlayback(), enabled: false }, player)).toBe(false)
     })

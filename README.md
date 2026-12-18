@@ -88,7 +88,7 @@ A chord chart with its chord diagrams, lighting the chord that plays:
 - **A room and an amplifier**: everything plays in a light room, and a hard strum isn't cut flat. Set the room or turn it off in **Settings → Playback**, and add an amplifier to the two electric guitars there.
 - **Imports**: Guitar Pro, MusicXML, Capella and ChordPro files, plus pasted text tabs (drum tabs too) and chord sheets. A text tab already in a note shows as tablature you can play, and **Edit as alphaTex** turns it into alphaTex. **Tab**, **Score** and **Both**, in the Settings panel of the player bar, change the view.
 
-![A two-bar guitar part shown as notation over tablature, with the player bar under it: Play, Stop, Loop, Metronome, the tempo, the time, Settings, Full screen and Export](docs/images/tab.png)
+![A two-bar guitar part shown as notation over tablature, with the player bar under it: Play, Stop, Loop, Metronome, Fretboard, the tempo, the time, Settings, Full screen and Export](docs/images/tab.png)
 
 ### Your notes, your rules
 
