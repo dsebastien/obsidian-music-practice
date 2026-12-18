@@ -7,14 +7,33 @@
  * alphaTab's own click: the library doesn't hand theirs.
  */
 import type { Click, ClickSound as LibraryClickSound } from '@dsebastien/music-notation'
-import { clickLevel, type MetronomeSettings } from '../domain/metronome'
+import {
+    clickLevel,
+    createDefaultMetronomeSettings,
+    type MetronomeSettings,
+    type TickKind
+} from '../domain/metronome'
 import { playClick } from './click-sound'
 
+/** The metronome's share for each kind at the default settings (accent 1, beat 0.7, ...). */
+const DEFAULT_SHARES = createDefaultMetronomeSettings()
+
 /**
- * The library's `clickSound` in the metronome's sound, read at each click. The level is the
- * metronome's share for the kind of click (accent, beat, subdivision, count-in), without its
- * volume: the node the library gives applies the play's volume. The library's kinds are the
- * plugin's, name for name (pinned by a spec).
+ * The level of a click the library hands: the level of the library's tick for it (`level`, from
+ * the click's velocity) times the metronome's share for its kind over the default share. With the
+ * default settings the click is about as loud as the tick it replaces, for every kind (within
+ * 3.4 dB, measured offline), so it stays under the notes and the count-in stays the loud one;
+ * Accent volume and Subdivision volume still act. The metronome's volume does not: the node the
+ * library gives applies the play's volume.
+ */
+export function clickLevelOf(kind: TickKind, level: number, settings: MetronomeSettings): number {
+    const share = clickLevel({ ...settings, volume: 1 }, kind)
+    return level * (share / clickLevel({ ...DEFAULT_SHARES, volume: 1 }, kind))
+}
+
+/**
+ * The library's `clickSound` in the metronome's sound, read at each click, at `clickLevelOf`.
+ * The library's kinds are the plugin's, name for name (pinned by a spec).
  */
 export function libraryClick(
     settings: () => MetronomeSettings,
@@ -28,7 +47,7 @@ export function libraryClick(
             metronome.sound,
             click.kind,
             click.time,
-            clickLevel({ ...metronome, volume: 1 }, click.kind)
+            clickLevelOf(click.kind, click.level, metronome)
         )
     }
 }

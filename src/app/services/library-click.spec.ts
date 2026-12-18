@@ -6,7 +6,7 @@ import {
     type MetronomeSettings,
     type TickKind
 } from '../domain/metronome'
-import { libraryClick } from './library-click'
+import { clickLevelOf, libraryClick } from './library-click'
 
 const fake = <T>(value: unknown): T => value as T
 
@@ -58,7 +58,7 @@ describe('libraryClick: the metronome sound for the clicks the library plays (#1
         const { click, played } = harness({ sound: 'cowbell' })
         void click(given('accent', 3.25))
         expect(played).toEqual([
-            { destination, sound: 'cowbell', kind: 'accent', at: 3.25, level: 1 }
+            { destination, sound: 'cowbell', kind: 'accent', at: 3.25, level: 0.46 }
         ])
     })
 
@@ -68,10 +68,36 @@ describe('libraryClick: the metronome sound for the clicks the library plays (#1
         expect(played[0]?.sound).toBe('beep')
     })
 
-    it("takes the metronome's shares, not its volume: the node applies the play's volume", () => {
-        const { click, played } = harness({ volume: 0.3, accentVolume: 0.9, subVolume: 0.4 })
-        for (const kind of KINDS) void click(given(kind, 1))
-        expect(played.map((p) => p.level)).toEqual([0.9, 0.7, 0.4, 0.8])
+    it("is as loud as the library's tick with the default shares, for every kind", () => {
+        // The tick's level is the library's, from the click's velocity: the count-in stays
+        // the loud one, and the click stays under the notes as the tick does.
+        const { click, played } = harness()
+        const levels = { accent: 0.46, beat: 0.38, sub: 0.3, count: 0.575 }
+        for (const kind of KINDS) void click(given(kind, 1, levels[kind]))
+        expect(played.map((p) => p.level)).toEqual([0.46, 0.38, 0.3, 0.575])
+    })
+
+    it("scales the tick's level by the metronome's share over the default share, never by its volume", () => {
+        const { click, played } = harness({ volume: 0.3, accentVolume: 0.5, subVolume: 0.7 })
+        for (const kind of KINDS) void click(given(kind, 1, 0.4))
+        // accent 0.5 / 1, beat 0.7 / 0.7, subdivision 0.7 / 0.35, count-in 0.8 / 0.8.
+        const levels = played.map((p) => p.level)
+        expect(levels[0]).toBeCloseTo(0.2, 12)
+        expect(levels[1]).toBeCloseTo(0.4, 12)
+        expect(levels[2]).toBeCloseTo(0.8, 12)
+        expect(levels[3]).toBeCloseTo(0.4, 12)
+        // The pure function, kind by kind, with the same numbers.
+        const settings = { ...createDefaultMetronomeSettings(), accentVolume: 0.5, subVolume: 0.7 }
+        expect(clickLevelOf('accent', 0.4, settings)).toBeCloseTo(0.2, 12)
+        expect(clickLevelOf('beat', 0.4, settings)).toBeCloseTo(0.4, 12)
+        expect(clickLevelOf('sub', 0.4, settings)).toBeCloseTo(0.8, 12)
+        expect(clickLevelOf('count', 0.4, settings)).toBeCloseTo(0.4, 12)
+    })
+
+    it('makes the accent or the subdivisions silent when their share is 0', () => {
+        const { click, played } = harness({ accentVolume: 0, subVolume: 0 })
+        for (const kind of KINDS) void click(given(kind, 1, 0.4))
+        expect(played.map((p) => p.level)).toEqual([0, 0.4, 0, 0.4])
     })
 
     it('reads the sound at each click: a new choice is heard at the next one', () => {
