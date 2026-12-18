@@ -11,6 +11,7 @@ import type {
 } from '@dsebastien/music-notation'
 import { t } from '../i18n/i18n'
 import { libraryLanguage } from '../i18n/library-language'
+import type { PlaybackSettings } from './playback'
 
 /** How diagrams are drawn unless a block says otherwise (#32). */
 export interface NotationLayout {
@@ -61,3 +62,18 @@ export function layoutDefaults(layout: NotationLayout): RenderDefaults {
         ...(layout.rootMark !== 'color' ? { rootMark: layout.rootMark } : {})
     }
 }
+
+/** What tabs and scores take from the settings when they are drawn. */
+export interface TabDrawSettings {
+    playback: Pick<PlaybackSettings, 'engine'>
+    notationLayout: Pick<NotationLayout, 'leftHanded'>
+}
+
+/**
+ * Whether the tabs and scores on screen are drawn again after a settings change (what plays
+ * stops): their sound engine (#100), or Left-handed, which mirrors the fretboard that follows the
+ * music (music-notation 0.29.0), as it redraws the diagrams.
+ */
+export const tabsRedrawn = (before: TabDrawSettings, after: TabDrawSettings): boolean =>
+    before.playback.engine !== after.playback.engine ||
+    before.notationLayout.leftHanded !== after.notationLayout.leftHanded

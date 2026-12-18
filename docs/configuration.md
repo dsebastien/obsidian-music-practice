@@ -41,7 +41,7 @@ One switch per kind of [notation block](notation.md), all on by default: **Chord
 | Diagram images folder     | (empty)    | Where **Save diagram as PNG/SVG** puts the file: a vault folder (`Music/Images`, made when missing). Empty: the note's attachment location.                          |
 | Embed saved images        | Off        | Puts a link to a saved image on its own line right after the block.                                                                                                  |
 
-A block's own `orientation:`, `hand:`, `naming:` or `root-mark:` wins over these. Diagrams on screen redraw when you change them (reading view, live preview, embeds).
+A block's own `orientation:`, `hand:`, `naming:` or `root-mark:` wins over these. Diagrams on screen redraw when you change them (reading view, live preview, embeds). Tabs and scores on screen redraw when you change **Left-handed**: what plays stops.
 
 **Note names** only changes how names show: the titles, dots, keys and string names of the diagrams, the chord charts and progressions, the drills' questions, answers and weak-spot maps, and the names on tabs and scores when they are on (`names: on`, or **Note names** in the Settings panel of the bar). Tabs and scores show no names until you turn them on. Blocks are read as you wrote them, so a note written in letters stays right whatever you pick. Note titles, properties and drill notes keep letters. The hints in Add a learning note, Identify this chord and Voicings of a chord stay in letters too, and so do a drill's title (its note's name) and the keys you type to set up a keyboard drill. On Obsidian Publish, see [Notation](notation.md#obsidian-publish).
 

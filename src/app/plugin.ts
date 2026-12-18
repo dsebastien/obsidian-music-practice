@@ -179,7 +179,7 @@ import {
 } from '@dsebastien/music-notation'
 import type { GeneratedVoicing } from '@dsebastien/music-notation'
 import { namingOf, volumeChanged } from '@dsebastien/music-notation'
-import { layoutDefaults } from './domain/notation-layout'
+import { layoutDefaults, tabsRedrawn } from './domain/notation-layout'
 import { namedNoteChanges, valueOfText, type ClickValue } from './domain/click-input'
 import {
     insertChartAfter,
@@ -1201,6 +1201,7 @@ export class MusicPracticePlugin extends Plugin {
         const playAlong = this.settings.playAlong.enabled
         const layout = JSON.stringify(this.settings.notationLayout)
         const playback = this.settings.playback
+        const leftHanded = this.settings.notationLayout.leftHanded
         await this.loadSettings()
         this.noteModel?.refresh()
         this.renderTimer()
@@ -1216,7 +1217,8 @@ export class MusicPracticePlugin extends Plugin {
             drawnPlaybackChanged(playback, this.settings.playback)
         )
             this.notation?.redrawLayout()
-        if (playback.engine !== this.settings.playback.engine) this.notation?.redrawTabs()
+        if (tabsRedrawn({ playback, notationLayout: { leftHanded } }, this.settings))
+            this.notation?.redrawTabs()
         // A volume changed on another device: heard at once too (#95).
         const volume = volumeChange(playback, this.settings.playback)
         if (volume !== null) this.applyVolume(volume)
@@ -2955,8 +2957,8 @@ export class MusicPracticePlugin extends Plugin {
             // Property names change what empty blocks draw from, like the layout changes how;
             // playback settings change the diagrams' bars.
             const volume = volumeChange(this.settings.playback, next.playback)
-            // Tabs and scores take their engine when they are drawn (#100).
-            const engineChanged = next.playback.engine !== this.settings.playback.engine
+            // Tabs and scores take their engine (#100) and their hand when they are drawn.
+            const tabsChanged = tabsRedrawn(this.settings, next)
             const soundChanged = next.metronome.sound !== this.settings.metronome.sound
             const layoutChanged =
                 next.notationLayout !== this.settings.notationLayout ||
@@ -2974,7 +2976,7 @@ export class MusicPracticePlugin extends Plugin {
                 this.notation?.refreshOpenNotes()
             }
             if (layoutChanged) this.notation?.redrawLayout()
-            if (engineChanged) this.notation?.redrawTabs()
+            if (tabsChanged) this.notation?.redrawTabs()
             if (volume !== null) this.applyVolume(volume)
             // A new click sound plays two bars, so it's heard before it's kept (#161).
             if (soundChanged) this.metronome?.preview()
