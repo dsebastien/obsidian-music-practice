@@ -260,14 +260,16 @@ class TabChild extends MarkdownRenderChild {
     }
 
     /** A text tab's text, with its buttons, in place of the drawing (`el`, hidden). */
-    private showText(el: HTMLElement, drawn: boolean, api: TabResult['api']): void {
+    private showText(el: HTMLElement, drawn: boolean, result: TabResult | null): void {
         const textTab = this.textTab
         if (!textTab) return
+        const api = result?.api ?? null
         this.textView = textTabView(el, {
             text: textTab.text,
             language: this.language,
             edit: textTab.edit,
             drawn,
+            ...(result ? { closePanels: () => result.closePanels() } : {}),
             onShow: (text) => {
                 this.asText = text
                 // The music stops while its text shows.
@@ -339,7 +341,7 @@ class TabChild extends MarkdownRenderChild {
                         this.host.decorate?.(result, this.sourcePath)
                     }
                     // A text tab alphaTab can't draw shows as code, as before (#84).
-                    if (this.textTab) this.showText(result.el, ok, result.api)
+                    if (this.textTab) this.showText(result.el, ok, result)
                     else if (!ok) showSource(result.el, this.source, line ?? null)
                     if (ok) this.onDrawn?.(result)
                 })

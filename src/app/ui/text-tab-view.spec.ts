@@ -228,6 +228,27 @@ describe('textTabView (#84)', () => {
         expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
     })
 
+    it('closes whichever panel of the bar is open, Settings or Tracks, before the text shows', () => {
+        // music-notation 0.29.0: the attribute closes only the panel Text is in; the Tracks
+        // panel of a tab with several tracks would stay open, hidden with the drawing.
+        const { el, bar } = drawnBlock(false)
+        view(el, { closePanels: () => events.push('close panels') })
+        events.length = 0
+        bar.find('mp-tab-show-text').click()
+        expect(events).toEqual([
+            'close panels',
+            'show mp-tab-text',
+            'focus mp-tab-show-tab',
+            'hide mn-tab'
+        ])
+        // Shown from the plugin (a redraw while the text showed): no panel to close.
+        const again = drawnBlock()
+        const v = view(again.el, { closePanels: () => events.push('close panels') })
+        events.length = 0
+        v.show(true)
+        expect(events).toEqual(['show mp-tab-text', 'hide mn-tab'])
+    })
+
     it('leaves the browser full screen before Text hides the drawing', async () => {
         // The drawing hidden while it is the full screen element kept the window in full
         // screen, with Show as tab out of reach of clicks and keys, until Escape.
