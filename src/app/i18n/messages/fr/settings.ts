@@ -191,7 +191,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
         "Les tonalités, leurs relatives mineures et les accords d'une tonalité sur la roue.",
     'settings.item.leftHanded.name': 'Gaucher',
     'settings.item.leftHanded.desc':
-        "Inverse les diagrammes d'accords de guitare et les manches (la corde grave à droite). Un bloc peut en décider autrement avec « hand: right ».",
+        "Inverse les diagrammes d'accords de guitare et les manches (la corde grave à droite), et le Manche des tablatures et des partitions (le sillet à droite). Un bloc peut en décider autrement avec « hand: right ».",
     'settings.item.chordOrientation.name': "Orientation des diagrammes d'accords",
     'settings.item.chordOrientation.desc':
         'Vertical : le sillet en haut. Horizontal : les cordes en travers, corde aiguë en haut, comme dans les tablatures.',

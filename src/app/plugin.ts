@@ -706,6 +706,7 @@ export class MusicPracticePlugin extends Plugin {
                 tempoUnit: () => this.settings.playback.tempoUnit,
                 naming: () => namingOf(this.settings.notationLayout.naming) ?? 'letters',
                 engine: () => libraryEngine(this.settings.playback.engine),
+                hand: () => (this.settings.notationLayout.leftHanded ? 'left' : 'right'),
                 saveTempoUnit: (unit) => {
                     if (this.settings.playback.tempoUnit === unit) return
                     void this.updateSettings((draft) => {

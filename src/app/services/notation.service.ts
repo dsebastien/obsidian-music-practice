@@ -17,7 +17,7 @@ import type {
 import { lookupGuitarVoicing } from '@dsebastien/music-notation/voicings'
 import { renderTab } from '@dsebastien/music-notation/tab'
 import type { Staves, TabResult } from '@dsebastien/music-notation/tab'
-import type { Engine, PlayEffects, PlayOptions } from '@dsebastien/music-notation'
+import type { Engine, Hand, PlayEffects, PlayOptions } from '@dsebastien/music-notation'
 import type { AlphaTabRuntime, AlphaTabWindow } from './alphatab.service'
 import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
@@ -76,6 +76,12 @@ export interface TabHost {
      * sound pack's files when they are on this device, else the built-in soundfont (#100).
      */
     engine?: () => Engine
+    /**
+     * Settings → Notation → Left-handed: the hand of the fretboard that follows a tab or a score
+     * (the bar's Fretboard, music-notation 0.29.0), read at each drawing. A block's `hand:` line
+     * comes first.
+     */
+    hand?: () => Hand
 }
 
 /** What a block's actions (Edit as alphaTex, Keep this view) know about it. */
@@ -311,6 +317,7 @@ class TabChild extends MarkdownRenderChild {
                     ...(this.host.naming ? { naming: this.host.naming() } : {}),
                     assets: this.host.runtime.assets(win),
                     ...(this.host.engine ? { engine: this.host.engine() } : {}),
+                    ...(this.host.hand ? { hand: this.host.hand() } : {}),
                     resolveFile: (link) => this.host.resolveFile(link, this.sourcePath),
                     ...(this.host.volume ? { volume: this.host.volume } : {}),
                     ...(this.host.effects ? { effects: this.host.effects } : {}),

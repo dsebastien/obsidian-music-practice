@@ -189,7 +189,7 @@ export const settingsEn = {
         "The keys, their relative minors and a key's chords on the wheel.",
     'settings.item.leftHanded.name': 'Left-handed',
     'settings.item.leftHanded.desc':
-        'Mirror guitar chord diagrams and fretboards (the low string on the right). A block can say otherwise with "hand: right".',
+        'Mirror guitar chord diagrams and fretboards (the low string on the right), and the Fretboard of tabs and scores (the nut on the right). A block can say otherwise with "hand: right".',
     'settings.item.chordOrientation.name': 'Chord diagram orientation',
     'settings.item.chordOrientation.desc':
         'Vertical: the nut on top. Horizontal: the strings across, high string on top, as in tabs.',

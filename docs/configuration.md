@@ -30,16 +30,16 @@ One switch per kind of [notation block](notation.md), all on by default: **Chord
 
 ![The Notation blocks switches for Tabs, Scores, Strumming patterns, Picking patterns, Progressions and Circle of fifths, all on, each with the code block name it draws](images/settings.png)
 
-| Setting                   | Default    | What it does                                                                                                                                |
-| ------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Left-handed               | Off        | Mirrors guitar chord diagrams and fretboards (the low string on the right). Keyboards don't change.                                         |
-| Chord diagram orientation | Vertical   | Vertical: the nut on top. Horizontal: the strings across, the high string on top, as in tabs.                                               |
-| Fretboard orientation     | Horizontal | Horizontal: the high string on top. Vertical: the nut on top, as a chord diagram.                                                           |
-| Keyboard orientation      | Horizontal | Horizontal: low notes on the left. Vertical: low notes at the bottom. Piano chords follow it.                                               |
-| Note names                | Letters    | How diagrams, drills, tabs and scores name notes: letters (C D E), solfège (Do Ré Mi) or German (H for B, B for B♭).                        |
-| Root marks                | Color      | How diagrams and drills mark the root: by its color, or by its color and a shape (square dots, a square on the key).                        |
-| Diagram images folder     | (empty)    | Where **Save diagram as PNG/SVG** puts the file: a vault folder (`Music/Images`, made when missing). Empty: the note's attachment location. |
-| Embed saved images        | Off        | Puts a link to a saved image on its own line right after the block.                                                                         |
+| Setting                   | Default    | What it does                                                                                                                                                         |
+| ------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Left-handed               | Off        | Mirrors guitar chord diagrams and fretboards (the low string on the right), and the **Fretboard** of tabs and scores (the nut on the right). Keyboards don't change. |
+| Chord diagram orientation | Vertical   | Vertical: the nut on top. Horizontal: the strings across, the high string on top, as in tabs.                                                                        |
+| Fretboard orientation     | Horizontal | Horizontal: the high string on top. Vertical: the nut on top, as a chord diagram.                                                                                    |
+| Keyboard orientation      | Horizontal | Horizontal: low notes on the left. Vertical: low notes at the bottom. Piano chords follow it.                                                                        |
+| Note names                | Letters    | How diagrams, drills, tabs and scores name notes: letters (C D E), solfège (Do Ré Mi) or German (H for B, B for B♭).                                                 |
+| Root marks                | Color      | How diagrams and drills mark the root: by its color, or by its color and a shape (square dots, a square on the key).                                                 |
+| Diagram images folder     | (empty)    | Where **Save diagram as PNG/SVG** puts the file: a vault folder (`Music/Images`, made when missing). Empty: the note's attachment location.                          |
+| Embed saved images        | Off        | Puts a link to a saved image on its own line right after the block.                                                                                                  |
 
 A block's own `orientation:`, `hand:`, `naming:` or `root-mark:` wins over these. Diagrams on screen redraw when you change them (reading view, live preview, embeds).
 
