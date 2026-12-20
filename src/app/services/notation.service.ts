@@ -142,7 +142,8 @@ const asCode = (el: HTMLElement, language: string, source: string) =>
 /**
  * The keys of a tab block's setting lines, as the library's `parseTabSource` reads them at the top
  * of the block (it exports no list: a spec compares this one with its parser). `mute`, `solo` and
- * `hand` since music-notation 0.29.0; `loop` comes with 0.31.0 (its `loop:` line and Keep).
+ * `hand` since music-notation 0.29.0; `loop` comes with 0.31.0 (its `loop:` line and Keep). On
+ * 0.30.0 a `loop:` line passed to the library is read as alphaTex and fails: release on 0.31.0.
  */
 export const TAB_SETTING_KEYS = [
     'staves',
@@ -174,14 +175,17 @@ const isTrackList = (value: string): boolean => {
  * and `//` comments among them) and the text after them; no settings when it has none. As in the
  * library, a `mute:` or `solo:` line without track numbers, in a block with no `file:` line above
  * it, is a text tab's section label (`Solo:`) when the text from it on is a text tab: the text
- * starts there.
+ * starts there. A line may end in `\r` (CRLF), as the library splits lines on `\r?\n`: the lines
+ * keep it, so the block's text stays as written.
  */
 export function splitSettings(source: string): { settings: string[]; rest: string } {
     const lines = source.split('\n')
+    // The lines as the library reads them, without the `\r` of a CRLF line end.
+    const plain = lines.map((line) => line.replace(/\r$/, ''))
     let last = -1
     let file = false
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]!
+    for (let i = 0; i < plain.length; i++) {
+        const line = plain[i]!
         if (!line.trim() || /^\s*\/\//.test(line)) continue
         const setting = SETTING.exec(line)
         if (!setting) break
@@ -191,19 +195,19 @@ export function splitSettings(source: string): { settings: string[]; rest: strin
             (key === 'mute' || key === 'solo') &&
             !file &&
             !isTrackList(value) &&
-            textTabToAlphaTex(lines.slice(i).join('\n').trimEnd()) !== null
+            textTabToAlphaTex(plain.slice(i).join('\n').trimEnd()) !== null
         ) {
             break
         }
-        // A file named (`[[Song.gp|Alias]]` names `Song.gp`), as the library reads it.
-        if (
-            key === 'file' &&
-            value
-                .replace(/^!?\[\[|\]\]$/g, '')
-                .split(/[|#]/)[0]!
-                .trim()
-        ) {
-            file = true
+        // A file named (`[[Song.gp|Alias]]` names `Song.gp`), as the library reads it: each
+        // `file:` line sets it again, so an empty one (or `[[|x]]`) names none.
+        if (key === 'file') {
+            file = Boolean(
+                value
+                    .replace(/^!?\[\[|\]\]$/g, '')
+                    .split(/[|#]/)[0]!
+                    .trim()
+            )
         }
         last = i
     }
@@ -213,7 +217,7 @@ export function splitSettings(source: string): { settings: string[]; rest: strin
         rest: lines
             .slice(last + 1)
             .join('\n')
-            .replace(/^(?:[ \t]*\n)+/, '')
+            .replace(/^(?:[ \t]*\r?\n)+/, '')
     }
 }
 
@@ -235,10 +239,12 @@ export function textTabSource(source: string): string | null {
  */
 export function withStaves(source: string, staves: Staves): string {
     const { settings } = splitSettings(source)
+    // The block's line end (CRLF or LF), kept on the line written.
+    const end = /^[^\n]*\r\n/.test(source) ? '\r' : ''
     const at = settings.findLastIndex((line) => /^\s*staves\s*:/i.test(line))
-    if (at < 0) return `staves: ${staves}\n${source}`
+    if (at < 0) return `staves: ${staves}${end}\n${source}`
     const lines = source.split('\n')
-    lines[at] = `staves: ${staves}`
+    lines[at] = `staves: ${staves}${lines[at]!.endsWith('\r') ? '\r' : ''}`
     return lines.join('\n')
 }
 

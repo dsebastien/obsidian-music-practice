@@ -55,6 +55,9 @@ describe('The setting lines of a tab block', () => {
         expect(library.filter((key) => !own.includes(key))).toEqual([])
         const extra = own.filter((key) => !library.includes(key))
         expect(extra.filter((key) => !AHEAD.includes(key))).toEqual([])
+        // A key the library reads now is no longer ahead of it: the bump that brings it (`loop`
+        // with 0.31.0) takes it out of AHEAD.
+        expect(AHEAD.filter((key) => library.includes(key))).toEqual([])
     })
 
     it('end where the library ends them, for each key and its sample line', async () => {
@@ -147,4 +150,61 @@ describe('The setting lines of a tab block', () => {
             expect(textTabSource(`${line}\n${TEXT}`)).toBe(`${line}\n${textTabToAlphaTex(TEXT)!}`)
         }
     })
+
+    describe('with Windows line ends (CRLF), which the library reads as line ends', () => {
+        const CRLF = TEXT.replace(/\n/g, '\r\n')
+
+        it('are still settings, where the library ends them', () => {
+            for (const source of [
+                `staves: both\r\nsolo: 2\r\n${CRLF}`,
+                `staves: both\r\n\r\nmute: the intro\r\n${CRLF}`,
+                `file: [[Song.gp]]\r\nsolo: the end\r\n${CRLF}`,
+                `layout: line\r\n// a comment\r\n\r\nnames: on\r\n\r\n:4 0.6 2.5`
+            ]) {
+                expect(settingLines(source)).toBe(parseTabSource('tab', source).texLine)
+            }
+            expect(splitSettings(`staves: both\r\nsolo: 2\r\n${CRLF}`).settings).toHaveLength(2)
+            expect(splitSettings(`staves: both\r\n\r\n${CRLF}`).rest).toBe(CRLF)
+        })
+
+        it('draw a plain-text tab with its settings', () => {
+            const drawn = textTabSource(`staves: both\r\nsolo: 2\r\n${CRLF}`)!
+            expect(parseTabSource('tab', drawn).staves).toBe('both')
+            expect(parseTabSource('tab', drawn).solo).toEqual([2])
+        })
+
+        it('Keep this view changes the staves: line, no second one, the line end kept', () => {
+            expect(withStaves('staves: tab\r\nmute: 2\r\n:4 0.6 2.5', 'score')).toBe(
+                'staves: score\r\nmute: 2\r\n:4 0.6 2.5'
+            )
+            expect(withStaves('mute: 2\r\n:4 0.6 2.5', 'score')).toBe(
+                'staves: score\r\nmute: 2\r\n:4 0.6 2.5'
+            )
+        })
+    })
+
+    // Each case below is read as the library's `parseTabSource` reads it.
+    const AS_THE_LIBRARY: [string, string, string[]][] = [
+        ['a space before the colon', `staves : both\n${TEXT}`, ['staves : both']],
+        ['an indented key', `  staves: both\n${TEXT}`, ['  staves: both']],
+        ['mute: 0 (no track 0): a section label', `mute: 0\n${TEXT}`, []],
+        ['solo: 1.5 (no track 1.5): a section label', `solo: 1.5\n${TEXT}`, []],
+        ['solo:2,3 (no space, a comma): tracks 2 and 3', `solo:2,3\n${TEXT}`, ['solo:2,3']],
+        [
+            'file: [[|x]] names no file: solo: after it is a label',
+            `file: [[|x]]\nsolo: the end\n${TEXT}`,
+            ['file: [[|x]]']
+        ],
+        [
+            'an empty file: line names no file: Solo: after it is a label',
+            `file: [[a.gp]]\nfile:\nSolo:\n${TEXT}`,
+            ['file: [[a.gp]]', 'file:']
+        ]
+    ]
+    for (const [what, source, settings] of AS_THE_LIBRARY) {
+        it(`end as in the library: ${what}`, () => {
+            expect(settingLines(source)).toBe(parseTabSource('tab', source).texLine)
+            expect(splitSettings(source).settings).toEqual(settings)
+        })
+    }
 })
