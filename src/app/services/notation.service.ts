@@ -146,70 +146,43 @@ export const textTabOf = (source: string): string | null => {
 const asCode = (el: HTMLElement, language: string, source: string) =>
     el.createEl('pre').createEl('code', { cls: `language-${language}`, text: source })
 
-/** Track numbers from 1 (`2 3`, `2, 3`), as the library reads `mute:` and `solo:`. */
-const isTrackList = (value: string): boolean => {
-    const numbers = value
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .map(Number)
-    return numbers.length > 0 && numbers.every((n) => Number.isInteger(n) && n >= 1)
-}
-
 /**
- * Whether line `at` of a block, a `loop:` line, is a text tab's section label as the library reads
- * it (`Loop: x4`, `Loop:`: a name or nothing, and a text tab from it on; music-notation 0.31.0):
- * the library's own parser says it, as the settings end there (`texLine`). False when the parser
- * can't read the block (a wrong `staves:` line): the block fails to draw all the same.
+ * Where the library's parser ends a tab block's settings (`texLine`: settings, blank lines and
+ * comments come before it); null when it can't read the block (a wrong `staves:` line, a block
+ * with settings only).
  */
-const loopLabelAt = (source: string, at: number): boolean => {
+const settingsEnd = (source: string): number | null => {
     try {
-        return parseTabSource('tab', source).texLine <= at
+        return parseTabSource('tab', source).texLine
     } catch {
-        return false
+        return null
     }
 }
 
+/** A blank line, or a `//` comment, among a block's settings. */
+const isBlankOrComment = (line: string): boolean => !line.trim() || /^\s*\/\//.test(line)
+
 /**
- * A tab block's settings (lines with a key of the library's `TAB_SETTING_KEYS` at the top, with
- * the blank lines and `//` comments among them) and the text after them; no settings when it has
- * none. As in the library, a `mute:` or `solo:` line without track numbers, in a block with no
- * `file:` line above it, is a text tab's section label (`Solo:`) when the text from it on is a
- * text tab: the text starts there; a `loop:` line is one when the library's parser ends the
- * settings there (`Loop: x4`). A line may end in `\r` (CRLF), as the library splits lines on
- * `\r?\n`: the lines keep it, so the block's text stays as written.
+ * A tab block's settings and the text after them; no settings when it has none. The settings end
+ * where the library's parser ends them (`parseTabSource().texLine`), for every block it reads:
+ * its rules decide what a `Solo:`, `Mute: x2` or `Loop: x4` above a text tab is (a section
+ * label: the text starts there), and a rule it adds needs nothing here. When the parser can't read
+ * the block, the settings are the lines with a key of `TAB_SETTING_KEYS` at the top (no label
+ * rule: the block fails to draw all the same). Blank lines and comments after the last setting go
+ * with the text; a block whose first line (blank lines and comments aside) is no setting line has
+ * none, unparsed. A line may end in `\r` (CRLF), as the library splits lines on `\r?\n`: the
+ * lines keep it, so the block's text stays as written.
  */
 export function splitSettings(source: string): { settings: string[]; rest: string } {
     const lines = source.split('\n')
-    // The lines as the library reads them, without the `\r` of a CRLF line end.
-    const plain = lines.map((line) => line.replace(/\r$/, ''))
+    const first = lines.findIndex((line) => !isBlankOrComment(line))
+    if (first < 0 || !TAB_SETTING_LINE.test(lines[first]!)) return { settings: [], rest: source }
+    const end = settingsEnd(source)
     let last = -1
-    let file = false
-    for (let i = 0; i < plain.length; i++) {
-        const line = plain[i]!
-        if (!line.trim() || /^\s*\/\//.test(line)) continue
-        const setting = TAB_SETTING_LINE.exec(line)
-        if (!setting) break
-        const key = setting[1]!.toLowerCase() as TabSettingKey
-        const value = setting[2]!.trim()
-        if (key === 'loop' && loopLabelAt(source, i)) break
-        if (
-            (key === 'mute' || key === 'solo') &&
-            !file &&
-            !isTrackList(value) &&
-            textTabToAlphaTex(plain.slice(i).join('\n').trimEnd()) !== null
-        ) {
-            break
-        }
-        // A file named (`[[Song.gp|Alias]]` names `Song.gp`), as the library reads it: each
-        // `file:` line sets it again, so an empty one (or `[[|x]]`) names none.
-        if (key === 'file') {
-            file = Boolean(
-                value
-                    .replace(/^!?\[\[|\]\]$/g, '')
-                    .split(/[|#]/)[0]!
-                    .trim()
-            )
-        }
+    for (let i = first; i < (end ?? lines.length); i++) {
+        const line = lines[i]!
+        if (isBlankOrComment(line)) continue
+        if (end === null && !TAB_SETTING_LINE.test(line)) break
         last = i
     }
     if (last < 0) return { settings: [], rest: source }

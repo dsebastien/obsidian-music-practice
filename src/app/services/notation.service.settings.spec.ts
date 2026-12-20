@@ -29,10 +29,14 @@ const SAMPLE: Record<TabSettingKey, string> = {
     loop: 'loop: 5-8'
 }
 
-/** How many lines of a block are settings (blank lines after them too), as the plugin splits it. */
+/**
+ * How many lines of a block are settings (blank lines after them too), as the plugin splits it:
+ * all of them when nothing follows (a `file:` block).
+ */
 const settingLines = (source: string): number => {
     const { rest } = splitSettings(source)
-    return source.split('\n').length - rest.split('\n').length
+    const lines = source.split('\n').length
+    return rest ? lines - rest.split('\n').length : lines
 }
 
 describe('The setting lines of a tab block', () => {
@@ -217,6 +221,49 @@ describe('The setting lines of a tab block', () => {
             expect(splitSettings(source).settings).toEqual(settings)
         })
     }
+
+    it('end where the library ends them, over the blocks of the Keep review', () => {
+        const CRLF = TEXT.replace(/\n/g, '\r\n')
+        // Labels and settings above a text tab, alphaTex and file: blocks, CRLF.
+        const blocks = [
+            `Loop: x4\n${TEXT}`,
+            `Loop:\n${TEXT}`,
+            `Loop: (x2)\n${TEXT}`,
+            `Loop: ×4\n${TEXT}`,
+            `Loop: // note\n${TEXT}`,
+            `staves: both\nLoop: x4\n${TEXT}`,
+            `staves: both\r\nLoop: x4\r\n${CRLF}`,
+            `loop: 5-8\n${TEXT}`,
+            `loop: 8-5\n${TEXT}`,
+            `loop: Chorus\n${TEXT}`,
+            'loop: Chorus\n:4 0.6 2.5',
+            `loop: 5-8\r\n${CRLF}`,
+            'loop: 1-2\nstaves: tab\n// the riff\nLoop : 3\n\n:4 0.6 2.5',
+            `hand: up\nSolo:\n${TEXT}`,
+            `Solo:\n${TEXT}`,
+            `Solo: (bars 9-16)\n${TEXT}`,
+            `Mute: x2\n${TEXT}`,
+            `staves: both\nmute: the intro\n${TEXT}`,
+            `solo: 2\n${TEXT}`,
+            `mute: 0\n${TEXT}`,
+            `solo:2,3\n${TEXT}`,
+            'mute: the intro\n:4 0.6',
+            `file: [[Song.gp]]\nsolo: the end\n${TEXT}`,
+            'file: [[Song.gp]]\nloop: Chorus',
+            `file: [[|x]]\nsolo: the end\n${TEXT}`,
+            `file: [[a.gp]]\nfile:\nSolo:\n${TEXT}`,
+            `staves : both\n${TEXT}`,
+            `  staves: both\n${TEXT}`,
+            'layout: line\r\n// a comment\r\n\r\nnames: on\r\n\r\n:4 0.6 2.5'
+        ]
+        expect(blocks).toHaveLength(29)
+        for (const source of blocks) {
+            expect([source, settingLines(source)]).toEqual([
+                source,
+                parseTabSource('tab', source).texLine
+            ])
+        }
+    })
 })
 
 describe('withSetting: Keep writes its loop: line in the block', () => {
