@@ -333,10 +333,10 @@ class TabChild extends MarkdownRenderChild {
         /** Called each time it is drawn (alphaTab drew it): Keep's focus (#165). */
         private readonly onDrawn: ((result: TabResult) => void) | null = null,
         /**
-         * Keep on the loop's chip: writes `loop:` in the block and returns true at once (the new
-         * block says "Loop kept"); null when it can't.
+         * Keep on the loop's chip: writes `loop:` in the block and returns at once, true when the
+         * new block says "Loop kept" (false: this one says it); null when it can't.
          */
-        readonly keepLoop: ((value: string) => true) | null = null
+        readonly keepLoop: ((value: string) => boolean) | null = null
     ) {
         super(el)
     }
@@ -764,13 +764,15 @@ export class NotationBlocks {
                         : null
                 // Keep on the loop's chip: the note is written later, and true tells the block
                 // that the new one says "Loop kept" (never a promise: the old block would say it).
+                // Without the block's section no new block can be told apart: false, the block
+                // that asked says it.
                 const loop =
                     keepLoop && inNote
-                        ? (value: string): true => {
-                              const expected = withSetting(source, 'loop', value)
-                              this.keepFocus.ask(place(), expected, el, 'loop')
+                        ? (value: string): boolean => {
+                              const at = place()
+                              this.keepFocus.ask(at, withSetting(source, 'loop', value), el, 'loop')
                               keepLoop(request, value)
-                              return true
+                              return at !== null
                           }
                         : null
                 // The note redraws the block after the write: the new one gets the focus back.

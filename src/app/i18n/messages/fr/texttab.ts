@@ -25,8 +25,10 @@ export const texttabFr: Translation<typeof texttabEn> = {
     'texttab.notice.loopKept': 'Boucle gardée dans la note : loop: {value}',
     'texttab.notice.blockBack': 'Le bloc est revenu comme avant.',
     'texttab.error.keepLoop': 'Impossible de garder la boucle : {message}',
+    'texttab.error.keepLoopNoNote':
+        "Impossible de garder la boucle : la note n'est plus dans le coffre.",
     'texttab.error.undoBlock':
-        "Impossible d'annuler : le bloc a changé ou n'est plus dans la note.",
+        "Impossible d'annuler : le bloc a changé, a bougé ou n'est plus dans la note.",
     'texttab.alphatab.windowClosed': 'la fenêtre est fermée',
     'texttab.alphatab.notLoaded': "alphaTab ne s'est pas chargé",
     'texttab.alphatab.unknownRelease': "d'une version inconnue",

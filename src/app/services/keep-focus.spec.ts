@@ -325,6 +325,22 @@ describe('KeepFocus: Keep (the loop) and Keep this view, each with its own actio
         expect(done).toEqual(['say loop'])
     })
 
+    it('leaves the focus the user moved, also when that control goes before the redraw', () => {
+        const { doc, asDoc } = page()
+        const focus = new KeepFocus(() => 0, noTimer)
+        const done: string[] = []
+        const take = () => done.push('focus') > 0
+        const say = (kind: string) => done.push(`say ${kind}`) > 0
+        focus.ask(at(4), NEW, block(asDoc), 'loop')
+        // The user tabs to a control outside the block (a button of a notice), which goes away
+        // before the new block is drawn: the focus is lost, but it was the user's choice.
+        const button = { isConnected: true }
+        doc.focusOn(button)
+        button.isConnected = false
+        expect(focus.settle(written(4), asDoc, take, say)).toBe(false)
+        expect(done).toEqual(['say loop'])
+    })
+
     it('says it from the copy that shows: a hidden copy cannot say it', () => {
         const { doc, asDoc } = page()
         const focus = new KeepFocus(() => 0, noTimer)
@@ -459,7 +475,9 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
             source: string,
             line: number,
             holder = 'pane',
-            sourcePath = 'Song.md'
+            sourcePath = 'Song.md',
+            /** Whether Obsidian gives the block's section (`getSectionInfo`). */
+            section = true
         ) => {
             const el = fake<HTMLElement>({
                 isConnected: true,
@@ -471,7 +489,8 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
             })
             const ctx = {
                 sourcePath,
-                getSectionInfo: () => ({ lineStart: line, lineEnd: line + 3, text: '' }),
+                getSectionInfo: () =>
+                    section ? { lineStart: line, lineEnd: line + 3, text: '' } : null,
                 addChild: (child: MarkdownRenderChild) => child.onload()
             }
             processors.get('tab')!(source, el, ctx)
@@ -547,6 +566,17 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
         doc.focusOn({ isConnected: true })
         await draw(`loop: 5\n${OLD}`, 2)
         expect(focused).toEqual(['pane: Loop kept'])
+    })
+
+    it('Keep without the section of the block: the old block says "Loop kept" itself', async () => {
+        const { draw } = await setup()
+        await draw(OLD, 2, 'pane', 'Song.md', false)
+        // Not true: no new block can be told apart, so the block that asked says it.
+        expect(drawn[0]!.keepLoop!('5-8')).not.toBe(true)
+        expect(writes).toEqual([`${OLD} <- 5-8`])
+        await draw(`loop: 5-8\n${OLD}`, 2, 'pane', 'Song.md', false)
+        await draw(`loop: 5-8\n${OLD}`, 2)
+        expect(focused).toEqual([])
     })
 
     it('Keep in a note open in two panes: the pane that asked', async () => {

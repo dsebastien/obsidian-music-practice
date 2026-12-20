@@ -502,12 +502,98 @@ describe('Keep writes the loop: line into the block (music-notation 0.31.0)', ()
         expect(state.text).toContain('> loop: 3 // slow\n> :4 C4')
     })
 
-    it('leaves the note alone when the block is gone (no Undo offered)', async () => {
+    it('leaves the note alone when the block is gone (no Undo offered), and says so', async () => {
         const { app, state } = appOf()
         const notices: string[] = []
-        const converter = new TextTabConverter(app, (message) => notices.push(message))
+        const said: string[] = []
+        const converter = new TextTabConverter(
+            app,
+            (message) => notices.push(message),
+            (message) => said.push(message)
+        )
         await converter.keepLoop(request({}, 'tab', ':4 9.9'), '5')
         expect(state.text).toBe(NOTE.join('\n'))
         expect(notices).toEqual([])
+        expect(said).toEqual([
+            "Couldn't find this block in the note: it may have changed. Try again."
+        ])
+    })
+
+    it("says it can't write when the note isn't in the vault (renamed, deleted)", async () => {
+        const { app, state } = appOf()
+        const notices: string[] = []
+        const said: string[] = []
+        const converter = new TextTabConverter(
+            app,
+            (message) => notices.push(message),
+            (message) => said.push(message)
+        )
+        await converter.keepLoop({ ...request({}, 'tab', ':4 0.6'), sourcePath: 'Gone.md' }, '5-8')
+        expect(state.text).toBe(NOTE.join('\n'))
+        expect(notices).toEqual([])
+        expect(said).toEqual(["Couldn't keep the loop: the note isn't in the vault anymore."])
+    })
+
+    describe('Undo finds the kept block at its place, checked against its text', () => {
+        /** A note with two copies of a riff, the first one with its loop already kept. */
+        const TWIN = ['# Song', '```tab', 'loop: 5-8', ':4 0.6', '```', '```tab', ':4 0.6', '```']
+        /** The same note once Keep wrote `loop: 5-8` in the second copy. */
+        const KEPT = [...TWIN.slice(0, 6), 'loop: 5-8', ':4 0.6', '```']
+
+        async function keptInTwin() {
+            const { app, state } = appOf()
+            state.text = TWIN.join('\n')
+            const undos: (() => Promise<void>)[] = []
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                app,
+                (_message, undo) => undos.push(undo),
+                (message) => said.push(message)
+            )
+            await converter.keepLoop(
+                { ...request({}, 'tab', ':4 0.6'), section: () => ({ lineStart: 5, lineEnd: 7 }) },
+                '5-8'
+            )
+            expect(state.text).toBe(KEPT.join('\n'))
+            return { state, undos, said }
+        }
+
+        it('puts back the block that was kept, not another one with the same text', async () => {
+            const { state, undos, said } = await keptInTwin()
+            await undos[0]!()
+            expect(state.text).toBe(TWIN.join('\n'))
+            expect(said).toEqual(['The block is back as it was.'])
+        })
+
+        it('changes nothing when the kept block changed, even if another one has its text', async () => {
+            const { state, undos, said } = await keptInTwin()
+            const changed = KEPT.map((line, n) => (n === 6 ? 'loop: 7' : line)).join('\n')
+            state.text = changed
+            await undos[0]!()
+            expect(state.text).toBe(changed)
+            expect(said).toEqual([
+                "Couldn't undo: the block changed, moved or isn't in the note anymore."
+            ])
+        })
+
+        it('changes nothing when the kept block is now a block of another language', async () => {
+            const { state, undos, said } = await keptInTwin()
+            const score = KEPT.map((line, n) => (n === 5 ? '```score' : line)).join('\n')
+            state.text = score
+            await undos[0]!()
+            expect(state.text).toBe(score)
+            expect(said).toHaveLength(1)
+        })
+
+        it('changes nothing when the kept block moved (lines added above it)', async () => {
+            const { state, undos, said } = await keptInTwin()
+            const moved = ['# Song', 'A new line', ...KEPT.slice(1)].join('\n')
+            state.text = moved
+            await undos[0]!()
+            expect(state.text).toBe(moved)
+            expect(said).toEqual([
+                "Couldn't undo: the block changed, moved or isn't in the note anymore."
+            ])
+        })
     })
 })
