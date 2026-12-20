@@ -56,6 +56,17 @@ describe('isPlayerControlTap', () => {
         expect(isPlayerControlTap(fake(pointerUp('touch', null)), block)).toBe(false)
         expect(isPlayerControlTap(fake(pointerUp('touch', { nodeType: 3 })), block)).toBe(false)
     })
+
+    it('leaves a target that is no element node alone, even with a closest (a text node)', () => {
+        const { target, block } = setup('control')
+        const text = fake<Node>({ nodeType: 3, closest: (s: string) => target.closest(s) })
+        expect(isPlayerControlTap(fake(pointerUp('touch', text)), block)).toBe(false)
+    })
+
+    it('leaves a target without closest alone, even with an element node type', () => {
+        const { block } = setup('control')
+        expect(isPlayerControlTap(fake(pointerUp('touch', { nodeType: 1 })), block)).toBe(false)
+    })
 })
 
 describe('PLAYER_CONTROLS', () => {
@@ -82,6 +93,18 @@ describe('PLAYER_CONTROLS', () => {
             expect(names).toContain(name)
         // The score itself keeps Obsidian's double tap.
         expect(names.some((n) => n.includes('surface'))).toBe(false)
+    })
+
+    it('names a playable diagram (chord, keyboard, fretboard): quick taps play it again', () => {
+        const names = PLAYER_CONTROLS.split(',').map((s) => s.trim())
+        expect(names).toContain('.mn-playable')
+    })
+
+    it("leaves the play-along's file name line out (no control there)", () => {
+        const names = PLAYER_CONTROLS.split(',').map((s) => s.trim())
+        expect(names.some((n) => n.startsWith('.mp-playalong-head'))).toBe(false)
+        expect(names.some((n) => n.startsWith('.mp-playalong-name'))).toBe(false)
+        expect(names).not.toContain('.mp-playalong')
     })
 })
 

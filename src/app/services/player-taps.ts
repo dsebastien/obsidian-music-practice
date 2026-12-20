@@ -6,15 +6,17 @@
  * default action was cancelled resets the count. A player asks for quick repeated taps (Faster,
  * a loop handle, a part's name), so each tap on its controls cancels its `pointerup`: Obsidian
  * does not count it, and the tap still does what it does (its `click` still comes). A double tap
- * on the music itself (the score, a diagram) and outside the players keeps Obsidian's behaviour.
+ * on the music of a tab or score and outside the players keeps Obsidian's behaviour; a playable
+ * diagram counts as a control (quick taps play it again).
  */
 
 /**
  * The controls of the players in a block: every bar of the library (tabs and scores, diagrams,
  * strumming and picking patterns, progressions, chord charts) with its panels (Settings, Tracks),
  * a tab's area (the fretboard that follows, the position bar, the parts and their list), the loop
- * range's handles in the score, a text tab's buttons and the play-along block's controls. The
- * panels and the area's parts are named too, in case one shows outside its bar.
+ * range's handles in the score, a playable chord, keyboard or fretboard diagram (a tap plays it),
+ * a text tab's buttons and the play-along block's controls (not its file name line). The panels
+ * and the area's parts are named too, in case one shows outside its bar.
  */
 export const PLAYER_CONTROLS = [
     '.mn-play',
@@ -25,6 +27,7 @@ export const PLAYER_CONTROLS = [
     '.mn-settings-panel',
     '.mn-mixer-panel',
     '.mn-tab-grip',
+    '.mn-playable',
     '.mp-tab-actions',
     '.mp-playalong-main',
     '.mp-playalong-controls',
