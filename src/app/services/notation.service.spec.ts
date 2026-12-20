@@ -898,3 +898,91 @@ describe('NotationBlocks playback in time (#69)', () => {
         expect(drawn[2]!.play).toBeUndefined()
     })
 })
+
+describe('Taps on a player keep reading view (#175)', () => {
+    type Register = NotationHost['registerMarkdownCodeBlockProcessor']
+    type Processor = Parameters<Register>[1]
+    type Context = Parameters<Processor>[2]
+
+    /** The pointerup listeners a render child registered, with the element they listen on. */
+    const pointerUps = (child: MarkdownRenderChild | undefined): unknown[] =>
+        fake<{ domEvents: { el: unknown; type: string }[] }>(child)
+            .domEvents.filter((e) => e.type === 'pointerup')
+            .map((e) => e.el)
+
+    function setup() {
+        const processors = new Map<string, Processor>()
+        const plugin: NotationHost = {
+            registerMarkdownCodeBlockProcessor: (language: string, processor: Processor) => {
+                processors.set(language, processor)
+                return () => {}
+            },
+            app: { workspace: { getLeavesOfType: () => [] } }
+        }
+        const render = (_l: NotationLanguage, _s: string, host: HTMLElement): RenderResult => ({
+            ok: true,
+            el: host,
+            error: null,
+            picks: [],
+            destroy: () => {}
+        })
+        const tabs: TabHost = {
+            runtime: fake({ module: () => new Promise(() => {}) }),
+            resolveFile: () => Promise.resolve(null)
+        }
+        const blocks = new NotationBlocks(
+            plugin,
+            allOn,
+            undefined,
+            () => false,
+            render,
+            undefined,
+            undefined,
+            tabs
+        )
+        blocks.sync()
+        const draw = (language: string, source: string) => {
+            const children: MarkdownRenderChild[] = []
+            const { el } = nodeEl()
+            const ctx = {
+                sourcePath: 'Song.md',
+                addChild: (child: MarkdownRenderChild) => {
+                    children.push(child)
+                    child.onload()
+                },
+                getSectionInfo: () => null
+            }
+            void processors.get(language)!(source, el, fake<Context>(ctx))
+            return { el, child: children[0] }
+        }
+        return { draw }
+    }
+
+    it('guards the bars of diagrams, patterns, progressions and chord charts', () => {
+        const { draw } = setup()
+        for (const [language, source] of [
+            ['chord', 'G'],
+            ['fretboard', 'A minor pentatonic'],
+            ['keyboard', 'F# major'],
+            ['strum', 'D - D U'],
+            ['picking', 'p i m a'],
+            ['progression', 'ii V I'],
+            ['chords', '| [G] / / / |']
+        ] as const) {
+            const { el, child } = draw(language, source)
+            expect([language, pointerUps(child)]).toEqual([language, [el]])
+        }
+    })
+
+    it('guards the players of tabs and scores, alphaTex and plain text', () => {
+        const { draw } = setup()
+        for (const [language, source] of [
+            ['tab', ':4 0.6 2.5'],
+            ['score', ':4 0.6 2.5'],
+            ['tab', 'e|---0---|\nB|---1---|\nG|---0---|\nD|---2---|\nA|---3---|\nE|-------|']
+        ] as const) {
+            const { el, child } = draw(language, source)
+            expect([language, pointerUps(child)]).toEqual([language, [el]])
+        }
+    })
+})

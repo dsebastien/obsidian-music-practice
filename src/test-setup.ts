@@ -30,6 +30,11 @@ void mock.module('obsidian', () => ({
         register(cleanup: () => unknown) {
             this.registered.push(cleanup)
         }
+        /** The DOM listeners it registered (#175), recorded: the fakes of specs have no DOM. */
+        domEvents: { el: unknown; type: string; callback: (event: unknown) => unknown }[] = []
+        registerDomEvent(el: unknown, type: string, callback: (event: unknown) => unknown) {
+            this.domEvents.push({ el, type, callback })
+        }
         onload() {}
         onunload() {}
         load() {
