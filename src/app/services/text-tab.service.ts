@@ -2,7 +2,13 @@ import { t } from '../i18n/i18n'
 import { MarkdownView, Notice, TFile } from 'obsidian'
 import type { App, Editor, MarkdownSectionInformation } from 'obsidian'
 import { openingFence } from '../domain/block-placement'
-import { TAB_LANGUAGES, splitSettings, textTabOf, withStaves } from './notation.service'
+import {
+    TAB_LANGUAGES,
+    splitSettings,
+    textTabOf,
+    withSetting,
+    withStaves
+} from './notation.service'
 import type { ConvertRequest, TabLanguage } from './notation.service'
 import type { Staves } from '@dsebastien/music-notation/tab'
 
@@ -175,6 +181,23 @@ export const editBlock =
     }
 
 /**
+ * The editor of the pane `el` is in, when that pane shows the note in editing view; null in
+ * reading view, or for a block in an embed of the note in another note (or none).
+ */
+export function ownEditorOf(app: App, sourcePath: string, el: HTMLElement): Editor | null {
+    const view = app.workspace
+        .getLeavesOfType('markdown')
+        .map((leaf) => leaf.view)
+        .find(
+            (view): view is MarkdownView =>
+                view instanceof MarkdownView &&
+                view.file?.path === sourcePath &&
+                view.containerEl.contains(el)
+        )
+    return view && view.getMode() === 'source' ? view.editor : null
+}
+
+/**
  * A note's text: the editor showing it in editing view (the one `el` is in first), so Ctrl+Z
  * (Cmd+Z) undoes the change, else its file; null when it isn't a note.
  */
@@ -318,6 +341,54 @@ export class TextTabConverter {
         }
     }
 
+    /**
+     * Keep on the loop's chip (music-notation 0.31.0): writes `loop: <value>` in the block
+     * (`withSetting`), through the editor of the pane it is in when that pane is in editing view
+     * (one transaction: Ctrl+Z undoes it), else through its file, with Undo in the notice.
+     */
+    async keepLoop(request: ConvertRequest, value: string): Promise<void> {
+        const editor = ownEditorOf(this.app, request.sourcePath, request.el)
+        const file = this.app.vault.getAbstractFileByPath(request.sourcePath)
+        const text = editor
+            ? editorText(editor)
+            : file instanceof TFile
+              ? fileText(this.app, file)
+              : null
+        if (!text) return
+        const section = request.section()
+        const made: { before?: string; after?: string } = {}
+        try {
+            const changed = await text.edit((lines) => {
+                const block = findBlock(lines, request.language, request.source, section)
+                if (!block) return null
+                made.before = block.body.join('\n')
+                made.after = withSetting(made.before, 'loop', value)
+                return replaceBody(block, made.after)
+            })
+            if (!changed) {
+                new Notice(t('texttab.error.blockNotFound'))
+                return
+            }
+        } catch (error: unknown) {
+            new Notice(
+                t('texttab.error.keepLoop', {
+                    message: error instanceof Error ? error.message : String(error)
+                })
+            )
+            return
+        }
+        if (editor) return
+        const { before, after } = made
+        if (before === undefined || after === undefined) return
+        this.noticeWithUndo(t('texttab.notice.loopKept', { value }), async () => {
+            const text = this.textOf(request.sourcePath)
+            const undone = text
+                ? await undoConversion(text, request.language, after, before).catch(() => false)
+                : false
+            new Notice(undone ? t('texttab.notice.blockBack') : t('texttab.error.undoBlock'))
+        })
+    }
+
     /** Edit this text tab as alphaTex: the block at the cursor. */
     async convertAt(editor: Editor, sourcePath: string): Promise<void> {
         const line = editor.getCursor().line
@@ -387,7 +458,10 @@ function undoNotice(message: string, undo: () => Promise<void>): void {
     const notice = new Notice(fragment, 10_000)
 }
 
-/** Gives a converted block its text tab back; false when the block changed or is gone. */
+/**
+ * Gives a block the text it had (a converted block its text tab, a kept loop the line it had);
+ * false when the block changed or is gone.
+ */
 export const undoConversion = (
     text: NoteText,
     language: string,

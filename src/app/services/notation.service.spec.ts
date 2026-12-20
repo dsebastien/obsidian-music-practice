@@ -502,14 +502,12 @@ describe('NotationBlocks: tabs and scores', () => {
 
     it('passes every setting line of a text tab to the library, loop: and hand: included', () => {
         const { draw, children } = setup()
-        draw('tab', `loop: Chorus\nhand: left\nstaves: both\nsolo: 2\n\n${TEXT}`)
+        draw('tab', `loop: 5-8\nhand: left\nstaves: both\nsolo: 2\n\n${TEXT}`)
         const child = fake<Drawn>(children[0])
         expect(child.source).toBe(
-            `loop: Chorus\nhand: left\nstaves: both\nsolo: 2\n${textTabToAlphaTex(TEXT)!}`
+            `loop: 5-8\nhand: left\nstaves: both\nsolo: 2\n${textTabToAlphaTex(TEXT)!}`
         )
-        expect(child.textTab!.text).toBe(
-            `loop: Chorus\nhand: left\nstaves: both\nsolo: 2\n\n${TEXT}`
-        )
+        expect(child.textTab!.text).toBe(`loop: 5-8\nhand: left\nstaves: both\nsolo: 2\n\n${TEXT}`)
     })
 
     it('offers no note changes on a canvas card (its text is no note)', () => {

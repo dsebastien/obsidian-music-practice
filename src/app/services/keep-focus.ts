@@ -1,13 +1,16 @@
 /**
- * Keep this view (#83) writes `staves:` in the block: Obsidian draws a new block and removes the
- * old one while the focus is in it (the button is in its settings panel), so the focus falls to
- * the page body. The block that asked is remembered here, and the new block at its place gives
- * the focus to its Settings button once drawn (music-notation 0.28.1, `focusSettings()`).
+ * Keep this view (#83) writes `staves:` in the block, and Keep (on the loop's chip, music-notation
+ * 0.31.0) writes `loop:`: Obsidian draws a new block and removes the old one while the focus is in
+ * it (the button is in its settings panel or on its position bar), so the focus falls to the page
+ * body. The block that asked is remembered here, with the Keep it was, and the new block at its
+ * place acts once drawn: its Settings button takes the focus (`focusSettings()`, music-notation
+ * 0.28.1) after Keep this view; after Keep, the clear button of its loop's chip takes it
+ * (`focusLoopClear()`) and the block says "Loop kept" (`sayLoopKept()`).
  *
- * Its place: its note, the line Obsidian gives its section (the `staves:` line goes inside the
- * block, so that line stays), the pane or embed it shows in, and the text it will have. A callout
- * or a list is one section, so its blocks share a line; two panes on one note, or an embed of it,
- * share the note and the line: the pane or embed, and the new text, tell them apart.
+ * Its place: its note, the line Obsidian gives its section (the line goes inside the block, so
+ * that line stays), the pane or embed it shows in, and the text it will have. A callout or a list
+ * is one section, so its blocks share a line; two panes on one note, or an embed of it, share the
+ * note and the line: the pane or embed, and the new text, tell them apart.
  */
 
 import type { Later } from './tab-drop'
@@ -27,22 +30,31 @@ export interface BlockPlace {
 export const blockHolder = (el: HTMLElement): Element | null =>
     el.closest('.markdown-embed, .workspace-leaf-content')
 
+/** Which Keep asked: Keep this view (`staves:`) or Keep on the loop's chip (`loop:`). */
+export type KeepKind = 'view' | 'loop'
+
 /** A request is forgotten after this long (the new block draws within a second or two). */
-export const KEEP_VIEW_FOCUS_MS = 5000
+export const KEEP_FOCUS_MS = 5000
 
 interface FocusRequest {
     place: BlockPlace
     /** The text the block has once its view is written. */
     expected: string
+    kind: KeepKind
     /** The block that asked: the focus still in it (or lost with it) is no choice of the user. */
     from: HTMLElement
+    /** The user moved the focus out of the block that asked: the new block leaves it there. */
+    moved: boolean
     doc: Document
     until: number
-    /** Ends the request when the user moves the focus out of the block that asked. */
+    /**
+     * The user moves the focus out of the block that asked: a Keep this view request ends; a Keep
+     * request stays, `moved`, for its new block to say "Loop kept" without the focus.
+     */
     onFocusIn: (event: FocusEvent) => void
 }
 
-export class KeepViewFocus {
+export class KeepFocus {
     private request: FocusRequest | null = null
     /** Set while the request's own block takes the focus (its `focusin` is no choice). */
     private focusing = false
@@ -54,41 +66,61 @@ export class KeepViewFocus {
     ) {}
 
     /**
-     * The block at `place`, drawn in `from`, writes its view, so its text becomes `expected`
-     * (`withStaves`, as the note is written): the next block drawn at that place with that text
-     * takes the focus. Nothing is asked when the place is unknown. Until then, a `focusin` on the
-     * page outside `from` ends the request: the user moved the focus on purpose (to the editor,
-     * another control, another tab block).
+     * The block at `place`, drawn in `from`, writes its view or its loop (`kind`), so its text
+     * becomes `expected` (`withSetting`, as the note is written): the next block drawn at that
+     * place with that text takes the focus. Nothing is asked when the place is unknown. Until
+     * then, a `focusin` on the page outside `from` means the user moved the focus on purpose (to
+     * the editor, another control, another tab block): a view request ends, a loop request only
+     * keeps its new block from taking the focus.
      */
-    ask(place: BlockPlace | null, expected: string, from: HTMLElement): void {
+    ask(
+        place: BlockPlace | null,
+        expected: string,
+        from: HTMLElement,
+        kind: KeepKind = 'view'
+    ): void {
         this.end()
         if (!place) return
         const request: FocusRequest = {
             place,
             expected,
+            kind,
             from,
+            moved: false,
             doc: from.ownerDocument,
-            until: this.now() + KEEP_VIEW_FOCUS_MS,
+            until: this.now() + KEEP_FOCUS_MS,
             onFocusIn: (event) => {
                 if (this.focusing || from.contains(event.target as Node | null)) return
-                this.end(request)
+                if (kind === 'view') {
+                    this.end(request)
+                    return
+                }
+                request.moved = true
+                request.doc.removeEventListener('focusin', request.onFocusIn, true)
             }
         }
         this.request = request
         request.doc.addEventListener('focusin', request.onFocusIn, true)
         const expire = () => this.end(request)
-        if (this.wait) this.wait(expire, KEEP_VIEW_FOCUS_MS)
-        else request.doc.defaultView?.setTimeout(expire, KEEP_VIEW_FOCUS_MS)
+        if (this.wait) this.wait(expire, KEEP_FOCUS_MS)
+        else request.doc.defaultView?.setTimeout(expire, KEEP_FOCUS_MS)
     }
 
     /**
-     * A block at `place`, in `doc`, is drawn: when it is the one asked for, `focus` gives the focus
-     * to its Settings button (false when it can't: a hidden copy, such as the live preview of a
+     * A block at `place`, in `doc`, is drawn: when it is the one asked for, `focus(kind)` gives the
+     * focus to its control (false when it can't: a hidden copy, such as the live preview of a
      * note in reading view; the request then waits for the copy that shows). True when it took
-     * the focus. The request is used once, and dropped when it expired or when the focus is on
-     * something the user chose in the meantime (an editor, another control).
+     * the focus. The request is used once, and dropped when it expired. When the focus is on
+     * something the user chose in the meantime (an editor, another control), a view request is
+     * dropped, and a loop request calls `quietly(kind)` instead (the block says "Loop kept"
+     * without the focus; false: a hidden copy, the request waits for the copy that shows).
      */
-    settle(place: BlockPlace | null, doc: Document, focus: () => boolean): boolean {
+    settle(
+        place: BlockPlace | null,
+        doc: Document,
+        focus: (kind: KeepKind) => boolean,
+        quietly: (kind: KeepKind) => boolean = () => true
+    ): boolean {
         const request = this.request
         if (!request || !place) return false
         if (this.now() > request.until) {
@@ -96,14 +128,14 @@ export class KeepViewFocus {
             return false
         }
         if (doc !== request.doc || !samePlace(place, request)) return false
-        if (!focusLost(doc, request.from)) {
-            this.end()
+        if (request.moved || !focusLost(doc, request.from)) {
+            if (request.kind === 'view' || quietly(request.kind)) this.end()
             return false
         }
         this.focusing = true
         let took: boolean
         try {
-            took = focus()
+            took = focus(request.kind)
         } finally {
             this.focusing = false
         }

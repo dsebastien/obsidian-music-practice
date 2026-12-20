@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { MarkdownView } from 'obsidian'
-import type { App, Editor, EditorChange, EditorTransaction, TFile } from 'obsidian'
+import { MarkdownView, TFile } from 'obsidian'
+import type { App, Editor, EditorChange, EditorTransaction } from 'obsidian'
 import {
     TextTabConverter,
     applyChange,
@@ -372,5 +372,142 @@ describe('editBlock (#75: a section written into a playalong block)', () => {
     it('finds nothing when the block changed meanwhile', () => {
         const change = editBlock('playalong', 'file: [[c.mp3]]', null, (body) => body)
         expect(change(note)).toBeNull()
+    })
+})
+
+describe('Keep writes the loop: line into the block (music-notation 0.31.0)', () => {
+    const NOTE = [
+        '# Song',
+        '```tab',
+        ':4 0.6',
+        '```',
+        '> ```score',
+        '> loop: 1 // slow',
+        '> :4 C4',
+        '> ```'
+    ]
+
+    /** A pane on Song.md: its mode, the block elements it holds, its editor's transactions. */
+    function paneOf(mode: 'source' | 'preview', holds: unknown[]) {
+        const changes: EditorChange[] = []
+        const editor = fake<Editor>({
+            getValue: () => NOTE.join('\n'),
+            getLine: (n: number) => NOTE[n] ?? '',
+            transaction: (tx: EditorTransaction) => changes.push(...(tx.changes ?? []))
+        })
+        const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, {
+            file: { path: 'Song.md' },
+            getMode: () => mode,
+            containerEl: { contains: (n: unknown) => holds.includes(n) },
+            editor
+        })
+        return { view, changes }
+    }
+
+    /** An app with these panes, and Song.md in the vault. */
+    function appOf(...panes: { view: MarkdownView }[]) {
+        const state = { text: NOTE.join('\n') }
+        const file: unknown = Object.create(TFile.prototype)
+        const app = fake<App>({
+            workspace: { getLeavesOfType: () => panes.map(({ view }) => ({ view })) },
+            vault: {
+                getAbstractFileByPath: (path: string) => (path === 'Song.md' ? file : null),
+                process: (_file: TFile, fn: (data: string) => string) => {
+                    state.text = fn(state.text)
+                    return Promise.resolve(state.text)
+                }
+            }
+        })
+        return { app, state }
+    }
+
+    const request = (el: unknown, language: 'tab' | 'score', source: string) => ({
+        el: fake<HTMLElement>(el),
+        language,
+        source,
+        sourcePath: 'Song.md',
+        section: () => null
+    })
+
+    it('in editing view, through the editor of the pane the block is in (Ctrl+Z undoes it)', async () => {
+        const el = {}
+        const other = paneOf('source', [])
+        const own = paneOf('source', [el])
+        const { app, state } = appOf(other, own)
+        const notices: string[] = []
+        const converter = new TextTabConverter(app, (message) => notices.push(message))
+        await converter.keepLoop(request(el, 'tab', ':4 0.6'), '5-8')
+        expect(own.changes).toEqual([
+            { from: { line: 2, ch: 0 }, to: { line: 2, ch: 6 }, text: 'loop: 5-8\n:4 0.6' }
+        ])
+        expect(other.changes).toEqual([])
+        expect(state.text).toBe(NOTE.join('\n'))
+        expect(notices).toEqual([])
+    })
+
+    it('changes the loop: line there, its comment and the callout kept', async () => {
+        const el = {}
+        const own = paneOf('source', [el])
+        const converter = new TextTabConverter(appOf(own).app, () => {})
+        await converter.keepLoop(request(el, 'score', 'loop: 1 // slow\n:4 C4'), 'Chorus (2)')
+        expect(own.changes).toEqual([
+            {
+                from: { line: 5, ch: 0 },
+                to: { line: 6, ch: 7 },
+                text: '> loop: Chorus (2) // slow\n> :4 C4'
+            }
+        ])
+    })
+
+    it('in reading view, through the file, with Undo in the notice', async () => {
+        const el = {}
+        // The note is open in editing view in another pane: the block's own pane decides.
+        const editing = paneOf('source', [])
+        const reading = paneOf('preview', [el])
+        const { app, state } = appOf(editing, reading)
+        const undos: (() => Promise<void>)[] = []
+        const notices: string[] = []
+        const converter = new TextTabConverter(app, (message, undo) => {
+            notices.push(message)
+            undos.push(undo)
+        })
+        await converter.keepLoop(request(el, 'tab', ':4 0.6'), '5-8')
+        expect(state.text).toBe(
+            ['# Song', '```tab', 'loop: 5-8', ':4 0.6', '```', ...NOTE.slice(4)].join('\n')
+        )
+        expect([editing.changes, reading.changes]).toEqual([[], []])
+        expect(notices).toEqual(['Loop kept in the note: loop: 5-8'])
+    })
+
+    it('Undo puts the block back as it was, while it still has the loop written', async () => {
+        const el = {}
+        const { app, state } = appOf(paneOf('preview', [el]))
+        const undos: (() => Promise<void>)[] = []
+        const converter = new TextTabConverter(app, (_message, undo) => undos.push(undo))
+        await converter.keepLoop(request(el, 'score', 'loop: 1 // slow\n:4 C4'), '5-8')
+        expect(state.text).toContain('> loop: 5-8 // slow\n> :4 C4')
+        await undos[0]!()
+        expect(state.text).toBe(NOTE.join('\n'))
+        // Not once the block changed after the write: the change stays.
+        await converter.keepLoop(request(el, 'score', 'loop: 1 // slow\n:4 C4'), '7')
+        state.text = state.text.replace('loop: 7', 'loop: 8')
+        await undos[1]!()
+        expect(state.text).toContain('> loop: 8 // slow')
+    })
+
+    it('in an embed (no pane on its note), through the file', async () => {
+        const { app, state } = appOf()
+        const converter = new TextTabConverter(app, () => {})
+        await converter.keepLoop(request({}, 'score', 'loop: 1 // slow\n:4 C4'), '3')
+        expect(state.text).toContain('> loop: 3 // slow\n> :4 C4')
+    })
+
+    it('leaves the note alone when the block is gone (no Undo offered)', async () => {
+        const { app, state } = appOf()
+        const notices: string[] = []
+        const converter = new TextTabConverter(app, (message) => notices.push(message))
+        await converter.keepLoop(request({}, 'tab', ':4 9.9'), '5')
+        expect(state.text).toBe(NOTE.join('\n'))
+        expect(notices).toEqual([])
     })
 })
