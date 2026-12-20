@@ -140,23 +140,75 @@ const asCode = (el: HTMLElement, language: string, source: string) =>
     el.createEl('pre').createEl('code', { cls: `language-${language}`, text: source })
 
 /**
- * A tab block's setting line, as the library reads them at the top of the block: the same keys as
- * its `parseTabSource` (`engine`, `layout` and `names` since music-notation 0.23.0).
+ * The keys of a tab block's setting lines, as the library's `parseTabSource` reads them at the top
+ * of the block (it exports no list: a spec compares this one with its parser). `mute`, `solo` and
+ * `hand` since music-notation 0.29.0; `loop` comes with 0.31.0 (its `loop:` line and Keep). On
+ * 0.30.0 a `loop:` line passed to the library is read as alphaTex and fails: release on 0.31.0.
  */
-const SETTING = /^\s*(staves|file|tracks?|engine|layout|names)\s*:/i
+export const TAB_SETTING_KEYS = [
+    'staves',
+    'file',
+    'track',
+    'tracks',
+    'engine',
+    'layout',
+    'names',
+    'mute',
+    'solo',
+    'hand',
+    'loop'
+] as const
+
+const SETTING = new RegExp(`^\\s*(${TAB_SETTING_KEYS.join('|')})\\s*:\\s*(.*)$`, 'i')
+
+/** Track numbers from 1 (`2 3`, `2, 3`), as the library reads `mute:` and `solo:`. */
+const isTrackList = (value: string): boolean => {
+    const numbers = value
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map(Number)
+    return numbers.length > 0 && numbers.every((n) => Number.isInteger(n) && n >= 1)
+}
 
 /**
- * A tab block's settings (`staves:`, `file:`, `tracks:`, `engine:`, `layout:`, `names:` lines at
- * the top, with the blank lines and `//` comments among them) and the text after them; no settings
- * when it has none.
+ * A tab block's settings (lines with a key of `TAB_SETTING_KEYS` at the top, with the blank lines
+ * and `//` comments among them) and the text after them; no settings when it has none. As in the
+ * library, a `mute:` or `solo:` line without track numbers, in a block with no `file:` line above
+ * it, is a text tab's section label (`Solo:`) when the text from it on is a text tab: the text
+ * starts there. A line may end in `\r` (CRLF), as the library splits lines on `\r?\n`: the lines
+ * keep it, so the block's text stays as written.
  */
 export function splitSettings(source: string): { settings: string[]; rest: string } {
     const lines = source.split('\n')
+    // The lines as the library reads them, without the `\r` of a CRLF line end.
+    const plain = lines.map((line) => line.replace(/\r$/, ''))
     let last = -1
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]!
+    let file = false
+    for (let i = 0; i < plain.length; i++) {
+        const line = plain[i]!
         if (!line.trim() || /^\s*\/\//.test(line)) continue
-        if (!SETTING.test(line)) break
+        const setting = SETTING.exec(line)
+        if (!setting) break
+        const key = setting[1]!.toLowerCase()
+        const value = setting[2]!.trim()
+        if (
+            (key === 'mute' || key === 'solo') &&
+            !file &&
+            !isTrackList(value) &&
+            textTabToAlphaTex(plain.slice(i).join('\n').trimEnd()) !== null
+        ) {
+            break
+        }
+        // A file named (`[[Song.gp|Alias]]` names `Song.gp`), as the library reads it: each
+        // `file:` line sets it again, so an empty one (or `[[|x]]`) names none.
+        if (key === 'file') {
+            file = Boolean(
+                value
+                    .replace(/^!?\[\[|\]\]$/g, '')
+                    .split(/[|#]/)[0]!
+                    .trim()
+            )
+        }
         last = i
     }
     if (last < 0) return { settings: [], rest: source }
@@ -165,7 +217,7 @@ export function splitSettings(source: string): { settings: string[]; rest: strin
         rest: lines
             .slice(last + 1)
             .join('\n')
-            .replace(/^(?:[ \t]*\n)+/, '')
+            .replace(/^(?:[ \t]*\r?\n)+/, '')
     }
 }
 
@@ -182,14 +234,17 @@ export function textTabSource(source: string): string | null {
 
 /**
  * A tab block's text with `staves: <view>` (Keep this view, #83): its `staves:` line changed in
- * place, else a new first line. The rest stays as written.
+ * place (the last one, which the library reads when there are two), else a new first line. The
+ * rest stays as written.
  */
 export function withStaves(source: string, staves: Staves): string {
     const { settings } = splitSettings(source)
-    const at = settings.findIndex((line) => /^\s*staves\s*:/i.test(line))
-    if (at < 0) return `staves: ${staves}\n${source}`
+    // The block's line end (CRLF or LF), kept on the line written.
+    const end = /^[^\n]*\r\n/.test(source) ? '\r' : ''
+    const at = settings.findLastIndex((line) => /^\s*staves\s*:/i.test(line))
+    if (at < 0) return `staves: ${staves}${end}\n${source}`
     const lines = source.split('\n')
-    lines[at] = `staves: ${staves}`
+    lines[at] = `staves: ${staves}${lines[at]!.endsWith('\r') ? '\r' : ''}`
     return lines.join('\n')
 }
 
