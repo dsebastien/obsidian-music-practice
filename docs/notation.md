@@ -330,6 +330,8 @@ While a diagram plays, each note lights up when you hear it: the dot, the key or
 
 On phones and tablets, chord diagrams and fretboards are a third larger, so each string is easier to tap. They still fit the page.
 
+In reading view, Obsidian opens the editor when you double-tap a note. Taps on a player never do that: tap **Faster**, **Loop**, a part's name or a handle of the loop range as quickly as you like, and the note stays in reading view. This holds for the bar of every block and its panels (**Settings**, **Tracks**), the position bar and the parts of a tab or score, the fretboard that follows the music, and the play-along player. A double tap on the music itself (the score, a diagram) or anywhere else in the note still opens the editor.
+
 Strumming and picking patterns have their own bar (see [Strumming patterns](#strumming-patterns) and [Picking patterns](#picking-patterns)). Progressions and chord charts have a bar that plays them in time (see [Progressions](#progressions)). In a learning note, each of these bars ends with **Save BPM** (the gauge icon). It opens Set BPM with the tempo set on the bar, rounded. In 6/8, 9/8 and 12/8, that tempo counts dotted beats, as the note's BPM does. The circle of fifths plays a key or a chord when you click it.
 
 The sound comes from a soundfont of recorded instruments, bundled with the plugin, so it works offline. For a better sound, download the optional [sound pack](configuration.md#playback) (GeneralUser GS, 14.9 MB) in **Settings → Playback**: nothing is downloaded until you click **Download**. **Settings → Playback** also switches to a lighter synthesizer or turns the bar off.
