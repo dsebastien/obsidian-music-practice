@@ -26,6 +26,7 @@ import { dropTab } from './tab-drop'
 import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
 import { onNextStyleChange } from './theme-watch'
 import { KeepViewFocus, blockHolder } from './keep-view-focus'
+import { keepReadingViewOnTaps } from './player-taps'
 import type { BlockPlace } from './keep-view-focus'
 import type { TextTabView } from '../ui/text-tab-view'
 
@@ -282,6 +283,10 @@ class TabChild extends MarkdownRenderChild {
     override onload(): void {
         this.live.add(this)
         const el = this.containerEl
+        // Taps on its player never switch the note to editing (#175).
+        keepReadingViewOnTaps(el, (target, type, listener) =>
+            this.registerDomEvent(target, type, listener)
+        )
         if (el.isConnected) this.draw()
         else this.register(el.onNodeInserted(() => this.draw(), true))
         // Moved to another window (a tab dragged to a popout): drawn again there.
@@ -454,6 +459,10 @@ class NotationChild extends MarkdownRenderChild {
 
     override onload(): void {
         this.live.add(this)
+        // Taps on its bar never switch the note to editing (#175).
+        keepReadingViewOnTaps(this.el, (target, type, listener) =>
+            this.registerDomEvent(target, type, listener)
+        )
         // Moved to another window: Obsidian draws a note's blocks before it moves them into a
         // popout. Drawn again there, so its playback goes through that window's player.
         this.register(this.el.onWindowMigrated(() => this.redraw()))

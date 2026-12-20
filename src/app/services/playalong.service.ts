@@ -24,6 +24,7 @@ import {
     type PlayerState
 } from './playalong-player'
 import type { CountInHandle, CountInRequest } from './metronome.service'
+import { keepReadingViewOnTaps } from './player-taps'
 
 /** What the view does for the player: the buttons that need the plugin. */
 export interface PlayerActions {
@@ -139,6 +140,10 @@ class PlayAlongChild extends MarkdownRenderChild {
 
     override onload(): void {
         this.owner.added(this)
+        // Taps on its controls never switch the note to editing (#175).
+        keepReadingViewOnTaps(this.el, (target, type, listener) =>
+            this.registerDomEvent(target, type, listener)
+        )
         this.build()
         // Moved to another window (a tab dragged to a popout): made again there, with its state.
         const migrated = (this.el as Partial<HTMLElement>).onWindowMigrated

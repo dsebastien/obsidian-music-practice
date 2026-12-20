@@ -232,6 +232,13 @@ describe('PlayAlongBlocks: the block', () => {
         expect(view?.request.block.problems).toEqual(['Line 3 is not a section: write 0:12 Verse'])
         expect(view?.controller?.state.speed).toBe(1)
     })
+    it('keeps the reading view on taps of its controls (#175)', () => {
+        const h = harness()
+        h.blocks.sync()
+        const { el, child } = h.draw('file: [[take.mp3]]')
+        const events = fake<{ domEvents: { el: unknown; type: string }[] }>(child).domEvents
+        expect(events.map((e) => [e.el, e.type])).toContainEqual([el, 'pointerup'])
+    })
     it('a video file mounts a video player', () => {
         const h = harness()
         h.blocks.sync()
