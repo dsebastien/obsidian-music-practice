@@ -83,7 +83,7 @@
     },
     "dependencies": {
         "@coderline/alphatab": "1.9.0",
-        "@dsebastien/music-notation": "0.30.0",
+        "@dsebastien/music-notation": "0.31.0",
         "immer": "11.2.14",
         "zod": "4.6.7"
     },
