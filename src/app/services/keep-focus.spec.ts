@@ -609,6 +609,71 @@ describe('KeepFocus: the new block holds the focus a moment after it took it', (
         expect(settle(written(4))).toBe(false)
     })
 
+    it('holds it for its whole time: a focus lost near its end still goes back', () => {
+        const { doc, run, clear, again, now } = held()
+        now.t = KEEP_HOLD_MS - 100
+        doc.activeElement = doc.body
+        doc.fire('focusout', clear)
+        run(0)
+        expect(again).toEqual(['loop'])
+        expect(KEEP_HOLD_MS).toBeGreaterThanOrEqual(1000)
+    })
+
+    it('a new Keep ends the hold: the block that held it gives nothing back', () => {
+        const { doc, run, clear, again, focus } = held()
+        focus.ask(at(12), NEW, block(fake<Document>(doc)), 'loop')
+        doc.activeElement = doc.body
+        doc.fire('focusout', clear)
+        run(100)
+        expect(again).toEqual([])
+    })
+
+    it('a newer copy leaves a focus the user moved while the block was gone', () => {
+        const { doc, run, focus, newBlock, clear, again } = held()
+        newBlock.isConnected = false
+        clear.isConnected = false
+        // The user clicks a control elsewhere (no key or pointer event reaches the page: a
+        // screen reader's move), then the note draws the block once more.
+        doc.focusOn({ isConnected: true, contains: () => false })
+        run(100)
+        const copy = fake<HTMLElement>({ isConnected: true, contains: () => false })
+        expect(
+            focus.settle(
+                written(4),
+                fake<Document>(doc),
+                () => true,
+                () => true,
+                {
+                    block: copy,
+                    again: (kind) => again.push(`copy ${kind}`) > 0
+                }
+            )
+        ).toBe(false)
+        expect(again).toEqual([])
+    })
+
+    it('a newer copy drawn once the hold ended takes nothing on', () => {
+        const { doc, focus, newBlock, clear, again, now } = held()
+        newBlock.isConnected = false
+        clear.isConnected = false
+        doc.activeElement = doc.body
+        now.t = KEEP_HOLD_MS + 1
+        const copy = fake<HTMLElement>({ isConnected: true, contains: () => false })
+        expect(
+            focus.settle(
+                written(4),
+                fake<Document>(doc),
+                () => true,
+                () => true,
+                {
+                    block: copy,
+                    again: (kind) => again.push(`copy ${kind}`) > 0
+                }
+            )
+        ).toBe(false)
+        expect(again).toEqual([])
+    })
+
     it('gives it back a few times at most, and ends on clear', () => {
         const { doc, run, again, focus } = held()
         for (let i = 0; i < 10; i++) {
@@ -637,6 +702,14 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
     const writes: string[] = []
     /** Whether a drawn block's loop chip has a clear button to focus. */
     const chip = { clear: true }
+    /** The clear button of a chip: it has the focus once a block focused it. */
+    const clearButton: { isConnected: boolean; contains: (n: unknown) => boolean } = {
+        isConnected: true,
+        contains: (n) => n === clearButton
+    }
+    /** The page of the latest setup, and the timers its window was asked for. */
+    const current: { doc: { activeElement: unknown } | null } = { doc: null }
+    const timeouts: { run: () => void; ms: number }[] = []
 
     /** The section each Keep asked the host to write at (`request.section()`). */
     const sections: unknown[] = []
@@ -672,8 +745,12 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
                     api: null,
                     ready: Promise.resolve({ ok: true }),
                     focusSettings: () => focused.push(`${where}: ${source}`) > 0,
-                    focusLoopClear: () =>
-                        chip.clear && focused.push(`${where}: clear of ${source}`) > 0,
+                    focusLoopClear: () => {
+                        if (!chip.clear) return false
+                        focused.push(`${where}: clear of ${source}`)
+                        if (current.doc) current.doc.activeElement = clearButton
+                        return true
+                    },
                     sayLoopKept: () => focused.push(`${where}: Loop kept`) > 0,
                     destroy: () => {}
                 })
@@ -714,8 +791,13 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
         blocks.sync()
         const { doc, asDoc } = page()
         Object.assign(doc, {
-            defaultView: { getComputedStyle: () => ({ color: '' }), setTimeout: () => 0 }
+            defaultView: {
+                getComputedStyle: () => ({ color: '' }),
+                setTimeout: (run: () => void, ms: number) => timeouts.push({ run, ms })
+            }
         })
+        current.doc = doc
+        timeouts.length = 0
         /** One element per pane or embed, as on a page. */
         const holders = new Map<string, { name: string }>()
         const holderOf = (name: string) => {
@@ -803,6 +885,23 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
         // Once.
         await draw(`loop: 5-8\n${OLD}`, 2)
         expect(focused).toHaveLength(2)
+    })
+
+    it('Keep: the new block holds the focus a moment (Obsidian can move it right after)', async () => {
+        const { draw, doc } = await setup()
+        await draw(OLD, 2)
+        drawn[0]!.keepLoop!('5-8')
+        await draw(`loop: 5-8\n${OLD}`, 2)
+        expect(doc.activeElement).toBe(clearButton)
+        // Obsidian takes the focus away: it goes back to the clear button, nothing said again.
+        doc.activeElement = doc.body
+        doc.fire('focusout', clearButton)
+        for (const { run } of timeouts.splice(0).filter((t) => t.ms <= 50)) run()
+        expect(focused).toEqual([
+            `pane: clear of loop: 5-8\n${OLD}`,
+            'pane: Loop kept',
+            `pane: clear of loop: 5-8\n${OLD}`
+        ])
     })
 
     it("Keep: the new block's Settings button when its chip has no clear button", async () => {
@@ -900,6 +999,16 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
         expect(writes).toEqual([])
         // Other clicks in the block go on.
         expect(clickKeep(children[0]!, '.mn-tab-clear')).toEqual([])
+    })
+
+    it("Keep's check runs on the way in: before the chip's own listener", async () => {
+        const { draw } = await setup({ canKeep: false })
+        await draw(OLD, 2)
+        const clicks = fake<{ domEvents: { type: string; options?: unknown }[] }>(
+            children[0]!
+        ).domEvents.filter((e) => e.type === 'click')
+        // The check and the listener that keeps a callout drawn, both on the way in.
+        expect(clicks.map((e) => e.options)).toEqual([{ capture: true }, { capture: true }])
     })
 
     it('Keep that can write goes on to the chip', async () => {

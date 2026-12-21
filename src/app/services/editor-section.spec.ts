@@ -41,6 +41,13 @@ describe('quoteSection', () => {
         expect(quoteSection(lines, 1)).toEqual({ lineStart: 1, lineEnd: 4 })
     })
 
+    it('a callout on the first lines of the note, and one on its last lines', () => {
+        const lines = ['> [!note]', '> ```tab', '> :4 0.6', '> ```']
+        expect(quoteSection(lines, 2)).toEqual({ lineStart: 0, lineEnd: 3 })
+        expect(quoteSection(lines, 1)).toEqual({ lineStart: 0, lineEnd: 3 })
+        expect(quoteSection(['Text.', ...lines], 2)).toEqual({ lineStart: 1, lineEnd: 4 })
+    })
+
     it('is the line alone when it is no quote', () => {
         expect(quoteSection(NOTE, 0)).toEqual({ lineStart: 0, lineEnd: 0 })
         expect(quoteSection(NOTE, 10)).toEqual({ lineStart: 10, lineEnd: 10 })
@@ -66,7 +73,13 @@ describe('editorSection: where a block drawn in live preview is, from the editor
     } = {}) {
         const root = { classList: { contains: (c: string) => c === 'cm-editor' } }
         const embed = { classList: { contains: (c: string) => c === 'markdown-embed' } }
-        const el = fake<HTMLElement>({ closest: () => (inEmbed ? embed : root) })
+        // The first of the selectors that holds the block (an embed in the editor comes first).
+        const el = fake<HTMLElement>({
+            closest: (selectors: string) =>
+                inEmbed && selectors.split(',').some((s) => s.trim() === '.markdown-embed')
+                    ? embed
+                    : root
+        })
         const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, {
             file: { path },
             getMode: () => mode,
@@ -106,6 +119,16 @@ describe('editorSection: where a block drawn in live preview is, from the editor
         expect(editorSection(app, el, 'Song.md', viewOf)).toEqual({
             lineStart: 2,
             lineEnd: 7,
+            text
+        })
+    })
+
+    it('the line of the widget the block is drawn in (CodeMirror counts lines from 1)', () => {
+        // A plain quote, two lines below the callout: its own line, not the next one.
+        const { app, el, viewOf, text } = setup({ line: 9 })
+        expect(editorSection(app, el, 'Song.md', viewOf)).toEqual({
+            lineStart: 9,
+            lineEnd: 9,
             text
         })
     })

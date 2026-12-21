@@ -972,6 +972,43 @@ describe('Taps on a player keep reading view (#175)', () => {
         }
     })
 
+    it('keeps a callout around a tab or score drawn in live preview: clicks on its buttons', () => {
+        const { draw } = setup()
+        for (const [language, source] of [
+            ['tab', ':4 0.6 2.5'],
+            ['score', ':4 0.6 2.5'],
+            ['tab', 'e|---0---|\nB|---1---|\nG|---0---|\nD|---2---|\nA|---3---|\nE|-------|']
+        ] as const) {
+            const { el, child } = draw(language, source)
+            const clicks = fake<{
+                domEvents: {
+                    el: unknown
+                    type: string
+                    callback: (event: unknown) => unknown
+                    options?: unknown
+                }[]
+            }>(child).domEvents.filter((e) => e.type === 'click')
+            // One listener on the block, on the way in (`keepSourceHiddenOnClicks`).
+            expect([language, clicks.map((e) => [e.el, e.options])]).toEqual([
+                language,
+                [[el, { capture: true }]]
+            ])
+            // A click on a button of the block: its default action is cancelled.
+            const button = {}
+            const event = {
+                target: {
+                    nodeType: 1,
+                    closest: (selector: string) => (selector === 'button' ? button : null)
+                },
+                prevented: false,
+                preventDefault: () => (event.prevented = true)
+            }
+            Object.assign(el, { contains: (node: unknown) => node === button })
+            clicks[0]!.callback(event)
+            expect([language, event.prevented]).toEqual([language, true])
+        }
+    })
+
     it('guards the players of tabs and scores, alphaTex and plain text', () => {
         const { draw } = setup()
         for (const [language, source] of [
