@@ -15,8 +15,8 @@ import type {
     RenderResult
 } from '@dsebastien/music-notation'
 import { lookupGuitarVoicing } from '@dsebastien/music-notation/voicings'
-import { renderTab } from '@dsebastien/music-notation/tab'
-import type { Staves, TabResult } from '@dsebastien/music-notation/tab'
+import { TAB_SETTING_LINE, parseTabSource, renderTab } from '@dsebastien/music-notation/tab'
+import type { Staves, TabResult, TabSettingKey } from '@dsebastien/music-notation/tab'
 import type { Engine, Hand, PlayEffects, PlayOptions } from '@dsebastien/music-notation'
 import type { AlphaTabRuntime, AlphaTabWindow } from './alphatab.service'
 import type { RenderDefaults } from '../domain/notation-layout'
@@ -25,9 +25,10 @@ import { textTabView } from '../ui/text-tab-view'
 import { dropTab } from './tab-drop'
 import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
 import { onNextStyleChange } from './theme-watch'
-import { KeepViewFocus, blockHolder } from './keep-view-focus'
+import { KeepFocus, blockHolder } from './keep-focus'
+import type { KeepKind } from './keep-focus'
 import { keepReadingViewOnTaps } from './player-taps'
-import type { BlockPlace } from './keep-view-focus'
+import type { BlockPlace } from './keep-focus'
 import type { TextTabView } from '../ui/text-tab-view'
 
 /** Tabs and scores, drawn by alphaTab through the library's tab entry (#15). */
@@ -51,6 +52,11 @@ export interface TabHost {
     convert?: (request: ConvertRequest) => void
     /** Writes `staves:` in a block of a note (Keep this view, #83); no such button without it. */
     keepView?: (request: ConvertRequest, staves: Staves) => void
+    /**
+     * Writes `loop: <value>` in a block of a note (Keep on the loop's chip, music-notation 0.31.0);
+     * no Keep without it. It writes later: the block's `onKeepLoop` returns at once.
+     */
+    keepLoop?: (request: ConvertRequest, value: string) => void
     /**
      * Settings → Playback → Volume (0 to 1), read at each Play: the tab and score bar has no
      * volume of its own since music-notation 0.18 (#82); a change is heard at once (#85).
@@ -141,75 +147,42 @@ const asCode = (el: HTMLElement, language: string, source: string) =>
     el.createEl('pre').createEl('code', { cls: `language-${language}`, text: source })
 
 /**
- * The keys of a tab block's setting lines, as the library's `parseTabSource` reads them at the top
- * of the block (it exports no list: a spec compares this one with its parser). `mute`, `solo` and
- * `hand` since music-notation 0.29.0; `loop` comes with 0.31.0 (its `loop:` line and Keep). On
- * 0.30.0 a `loop:` line passed to the library is read as alphaTex and fails: release on 0.31.0.
+ * Where the library's parser ends a tab block's settings (`texLine`: settings, blank lines and
+ * comments come before it); null when it can't read the block (a wrong `staves:` line, a block
+ * with settings only).
  */
-export const TAB_SETTING_KEYS = [
-    'staves',
-    'file',
-    'track',
-    'tracks',
-    'engine',
-    'layout',
-    'names',
-    'mute',
-    'solo',
-    'hand',
-    'loop'
-] as const
-
-const SETTING = new RegExp(`^\\s*(${TAB_SETTING_KEYS.join('|')})\\s*:\\s*(.*)$`, 'i')
-
-/** Track numbers from 1 (`2 3`, `2, 3`), as the library reads `mute:` and `solo:`. */
-const isTrackList = (value: string): boolean => {
-    const numbers = value
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .map(Number)
-    return numbers.length > 0 && numbers.every((n) => Number.isInteger(n) && n >= 1)
+const settingsEnd = (source: string): number | null => {
+    try {
+        return parseTabSource('tab', source).texLine
+    } catch {
+        return null
+    }
 }
 
+/** A blank line, or a `//` comment, among a block's settings. */
+const isBlankOrComment = (line: string): boolean => !line.trim() || /^\s*\/\//.test(line)
+
 /**
- * A tab block's settings (lines with a key of `TAB_SETTING_KEYS` at the top, with the blank lines
- * and `//` comments among them) and the text after them; no settings when it has none. As in the
- * library, a `mute:` or `solo:` line without track numbers, in a block with no `file:` line above
- * it, is a text tab's section label (`Solo:`) when the text from it on is a text tab: the text
- * starts there. A line may end in `\r` (CRLF), as the library splits lines on `\r?\n`: the lines
- * keep it, so the block's text stays as written.
+ * A tab block's settings and the text after them; no settings when it has none. The settings end
+ * where the library's parser ends them (`parseTabSource().texLine`), for every block it reads:
+ * its rules decide what a `Solo:`, `Mute: x2` or `Loop: x4` above a text tab is (a section
+ * label: the text starts there), and a rule it adds needs nothing here. When the parser can't read
+ * the block, the settings are the lines with a key of `TAB_SETTING_KEYS` at the top (no label
+ * rule: the block fails to draw all the same). Blank lines and comments after the last setting go
+ * with the text; a block whose first line (blank lines and comments aside) is no setting line has
+ * none, unparsed. A line may end in `\r` (CRLF), as the library splits lines on `\r?\n`: the
+ * lines keep it, so the block's text stays as written.
  */
 export function splitSettings(source: string): { settings: string[]; rest: string } {
     const lines = source.split('\n')
-    // The lines as the library reads them, without the `\r` of a CRLF line end.
-    const plain = lines.map((line) => line.replace(/\r$/, ''))
+    const first = lines.findIndex((line) => !isBlankOrComment(line))
+    if (first < 0 || !TAB_SETTING_LINE.test(lines[first]!)) return { settings: [], rest: source }
+    const end = settingsEnd(source)
     let last = -1
-    let file = false
-    for (let i = 0; i < plain.length; i++) {
-        const line = plain[i]!
-        if (!line.trim() || /^\s*\/\//.test(line)) continue
-        const setting = SETTING.exec(line)
-        if (!setting) break
-        const key = setting[1]!.toLowerCase()
-        const value = setting[2]!.trim()
-        if (
-            (key === 'mute' || key === 'solo') &&
-            !file &&
-            !isTrackList(value) &&
-            textTabToAlphaTex(plain.slice(i).join('\n').trimEnd()) !== null
-        ) {
-            break
-        }
-        // A file named (`[[Song.gp|Alias]]` names `Song.gp`), as the library reads it: each
-        // `file:` line sets it again, so an empty one (or `[[|x]]`) names none.
-        if (key === 'file') {
-            file = Boolean(
-                value
-                    .replace(/^!?\[\[|\]\]$/g, '')
-                    .split(/[|#]/)[0]!
-                    .trim()
-            )
-        }
+    for (let i = first; i < (end ?? lines.length); i++) {
+        const line = lines[i]!
+        if (isBlankOrComment(line)) continue
+        if (end === null && !TAB_SETTING_LINE.test(line)) break
         last = i
     }
     if (last < 0) return { settings: [], rest: source }
@@ -234,20 +207,29 @@ export function textTabSource(source: string): string | null {
 }
 
 /**
- * A tab block's text with `staves: <view>` (Keep this view, #83): its `staves:` line changed in
- * place (the last one, which the library reads when there are two), else a new first line. The
- * rest stays as written.
+ * A tab block's text with `<key>: <value>` (Keep this view writes `staves:`, #83; Keep writes
+ * `loop:`, music-notation 0.31.0): the last line of that key among its settings, the one the
+ * library reads when there are two, changed in place (a `// comment` at its end kept), else a new
+ * first line. The rest stays as written, line ends too (CRLF).
  */
-export function withStaves(source: string, staves: Staves): string {
+export function withSetting(source: string, key: TabSettingKey, value: string): string {
     const { settings } = splitSettings(source)
     // The block's line end (CRLF or LF), kept on the line written.
     const end = /^[^\n]*\r\n/.test(source) ? '\r' : ''
-    const at = settings.findLastIndex((line) => /^\s*staves\s*:/i.test(line))
-    if (at < 0) return `staves: ${staves}${end}\n${source}`
+    const at = settings.findLastIndex(
+        (line) => TAB_SETTING_LINE.exec(line)?.[1]?.toLowerCase() === key
+    )
+    if (at < 0) return `${key}: ${value}${end}\n${source}`
     const lines = source.split('\n')
-    lines[at] = `staves: ${staves}${lines[at]!.endsWith('\r') ? '\r' : ''}`
+    const [, comment = '', cr = ''] =
+        /^.*?(\s*\/\/.*?)?(\r?)$/.exec(lines[at]!.replace(/^[^:]*:/, '')) ?? []
+    lines[at] = `${key}: ${value}${comment}${cr}`
     return lines.join('\n')
 }
+
+/** A tab block's text with `staves: <view>` (Keep this view, #83): see `withSetting`. */
+export const withStaves = (source: string, staves: Staves): string =>
+    withSetting(source, 'staves', staves)
 
 /** A plain-text tab drawn as tablature: its text, and the conversion in its note (#84). */
 export interface TextTabBlock {
@@ -275,6 +257,18 @@ export function showSource(el: HTMLElement, source: string, line: number | null)
         })
     })
     return details
+}
+
+/**
+ * The new block after a Keep takes the focus: its Settings button after Keep this view; after
+ * Keep, the clear button of its loop's chip (its Settings button when it has none), then it says
+ * "Loop kept". False when it can't take it (a hidden copy).
+ */
+function keptFocus(result: TabResult, kind: KeepKind): boolean {
+    if (kind === 'view') return result.focusSettings()
+    if (!result.focusLoopClear() && !result.focusSettings()) return false
+    result.sayLoopKept()
+    return true
 }
 
 /**
@@ -309,8 +303,13 @@ class TabChild extends MarkdownRenderChild {
         readonly textTab: TextTabBlock | null = null,
         /** Keep this view: writes `staves:` in the block (#83); null when it can't. */
         readonly keepView: ((staves: Staves) => void) | null = null,
-        /** Called each time it is drawn (alphaTab drew it): Keep this view's focus (#165). */
-        private readonly onDrawn: ((result: TabResult) => void) | null = null
+        /** Called each time it is drawn (alphaTab drew it): Keep's focus (#165). */
+        private readonly onDrawn: ((result: TabResult) => void) | null = null,
+        /**
+         * Keep on the loop's chip: writes `loop:` in the block and returns at once, true when the
+         * new block says "Loop kept" (false: this one says it); null when it can't.
+         */
+        readonly keepLoop: ((value: string) => boolean) | null = null
     ) {
         super(el)
     }
@@ -371,6 +370,7 @@ class TabChild extends MarkdownRenderChild {
                 if (this.gone || generation !== this.generation) return
                 loading.remove()
                 const keep = this.keepView
+                const keepLoop = this.keepLoop
                 this.result = renderTab(this.language, this.source, this.containerEl, {
                     alphaTab,
                     // The bar's buttons and the messages in Obsidian's language (#112).
@@ -387,7 +387,8 @@ class TabChild extends MarkdownRenderChild {
                     ...(this.host.saveTempoUnit ? { onTempoUnit: this.host.saveTempoUnit } : {}),
                     // Text tabs show tablature unless a staves: line says otherwise (#84).
                     ...(this.textTab ? { defaultStaves: 'tab' as const } : {}),
-                    ...(keep ? { onKeepView: (staves: Staves) => keep(staves) } : {})
+                    ...(keep ? { onKeepView: (staves: Staves) => keep(staves) } : {}),
+                    ...(keepLoop ? { onKeepLoop: (value: string) => keepLoop(value) } : {})
                 })
                 const result = this.result
                 void result.ready.then(({ ok, line }) => {
@@ -576,7 +577,7 @@ export class NotationBlocks {
     private readonly live = new Set<NotationChild>()
     private readonly liveTabs = new Set<TabChild>()
     /** The block that wrote its view (Keep this view): the new block there takes the focus. */
-    private readonly keepFocus = new KeepViewFocus()
+    private readonly keepFocus = new KeepFocus()
     /**
      * The popout windows waiting for a theme change to reach them (`recolorTabs`), each with the
      * function that stops its wait. A window leaves it when the wait ends.
@@ -713,7 +714,7 @@ export class NotationBlocks {
                 }
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
                 const inNote = /\.md$/i.test(ctx.sourcePath)
-                const { convert, keepView } = tabs
+                const { convert, keepView, keepLoop } = tabs
                 // The block's place, read when asked (Keep this view's focus): its note, its
                 // section's line, its pane or embed, its text.
                 const place = (): BlockPlace | null => {
@@ -734,11 +735,27 @@ export class NotationBlocks {
                               keepView(request, staves)
                           }
                         : null
+                // Keep on the loop's chip: the note is written later, and true tells the block
+                // that the new one says "Loop kept" (never a promise: the old block would say it).
+                // Without the block's section no new block can be told apart: false, the block
+                // that asked says it.
+                const loop =
+                    keepLoop && inNote
+                        ? (value: string): boolean => {
+                              const at = place()
+                              this.keepFocus.ask(at, withSetting(source, 'loop', value), el, 'loop')
+                              keepLoop(request, value)
+                              return at !== null
+                          }
+                        : null
                 // The note redraws the block after the write: the new one gets the focus back.
                 const drawn = inNote
                     ? (result: TabResult) =>
-                          void this.keepFocus.settle(place(), el.ownerDocument, () =>
-                              result.focusSettings()
+                          void this.keepFocus.settle(
+                              place(),
+                              el.ownerDocument,
+                              (kind) => keptFocus(result, kind),
+                              (kind) => kind !== 'loop' || result.sayLoopKept()
                           )
                     : null
                 // A plain-text tab draws as tablature, converted in memory at each draw (#84);
@@ -763,7 +780,8 @@ export class NotationBlocks {
                                 edit
                             },
                             keep,
-                            drawn
+                            drawn,
+                            loop
                         )
                     )
                     return
@@ -778,7 +796,8 @@ export class NotationBlocks {
                         this.liveTabs,
                         null,
                         keep,
-                        drawn
+                        drawn,
+                        loop
                     )
                 )
             })

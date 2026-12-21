@@ -701,6 +701,7 @@ export class MusicPracticePlugin extends Plugin {
                 decorate: (result, sourcePath) => this.decorateScore(result, sourcePath),
                 convert: (request) => void this.textTabs.convertBlock(request),
                 keepView: (request, staves) => void this.textTabs.keepView(request, staves),
+                keepLoop: (request, value) => void this.textTabs.keepLoop(request, value),
                 volume: () => volumeOf(this.settings.playback),
                 effects: () => playEffects(this.settings.playback),
                 tempoUnit: () => this.settings.playback.tempoUnit,

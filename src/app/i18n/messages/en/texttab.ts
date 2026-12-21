@@ -17,6 +17,12 @@ export const texttabEn = {
     'texttab.error.keepView': "Couldn't keep the view: {message}",
     'texttab.error.convert': "Couldn't convert the tab: {message}",
     'texttab.error.undo': "Couldn't undo: the converted tab changed or isn't in the note anymore.",
+    'texttab.notice.loopKept': 'Loop kept in the note: loop: {value}',
+    'texttab.notice.blockBack': 'The block is back as it was.',
+    'texttab.error.keepLoop': "Couldn't keep the loop: {message}",
+    'texttab.error.keepLoopNoNote': "Couldn't keep the loop: the note isn't in the vault anymore.",
+    'texttab.error.undoBlock':
+        "Couldn't undo: the block changed, moved or isn't in the note anymore.",
     'texttab.alphatab.windowClosed': 'the window is closed',
     'texttab.alphatab.notLoaded': 'alphaTab did not load',
     'texttab.alphatab.unknownRelease': 'of an unknown release',

@@ -2,7 +2,13 @@ import { t } from '../i18n/i18n'
 import { MarkdownView, Notice, TFile } from 'obsidian'
 import type { App, Editor, MarkdownSectionInformation } from 'obsidian'
 import { openingFence } from '../domain/block-placement'
-import { TAB_LANGUAGES, splitSettings, textTabOf, withStaves } from './notation.service'
+import {
+    TAB_LANGUAGES,
+    splitSettings,
+    textTabOf,
+    withSetting,
+    withStaves
+} from './notation.service'
 import type { ConvertRequest, TabLanguage } from './notation.service'
 import type { Staves } from '@dsebastien/music-notation/tab'
 
@@ -175,6 +181,23 @@ export const editBlock =
     }
 
 /**
+ * The editor of the pane `el` is in, when that pane shows the note in editing view; null in
+ * reading view, or for a block in an embed of the note in another note (or none).
+ */
+export function ownEditorOf(app: App, sourcePath: string, el: HTMLElement): Editor | null {
+    const view = app.workspace
+        .getLeavesOfType('markdown')
+        .map((leaf) => leaf.view)
+        .find(
+            (view): view is MarkdownView =>
+                view instanceof MarkdownView &&
+                view.file?.path === sourcePath &&
+                view.containerEl.contains(el)
+        )
+    return view && view.getMode() === 'source' ? view.editor : null
+}
+
+/**
  * A note's text: the editor showing it in editing view (the one `el` is in first), so Ctrl+Z
  * (Cmd+Z) undoes the change, else its file; null when it isn't a note.
  */
@@ -277,7 +300,9 @@ export class TextTabConverter {
         private readonly noticeWithUndo: (
             message: string,
             undo: () => Promise<void>
-        ) => void = undoNotice
+        ) => void = undoNotice,
+        /** A plain notice (replaced in tests). */
+        private readonly notify: (message: string) => void = (message) => void new Notice(message)
     ) {}
 
     /** The note's text: its editor in editing view (the one the block is in first), else its file. */
@@ -308,14 +333,71 @@ export class TextTabConverter {
                 const block = findBlock(lines, request.language, request.source, section)
                 return block ? replaceBody(block, withStaves(block.body.join('\n'), staves)) : null
             })
-            if (!changed) new Notice(t('texttab.error.blockNotFound'))
+            if (!changed) this.notify(t('texttab.error.blockNotFound'))
         } catch (error: unknown) {
-            new Notice(
+            this.notify(
                 t('texttab.error.keepView', {
                     message: error instanceof Error ? error.message : String(error)
                 })
             )
         }
+    }
+
+    /**
+     * Keep on the loop's chip (music-notation 0.31.0): writes `loop: <value>` in the block
+     * (`withSetting`), through the editor of the pane it is in when that pane is in editing view
+     * (one transaction: Ctrl+Z undoes it), else through its file, with Undo in the notice. Undo
+     * finds the block at the line it opens on, with the text written: when the note changed so
+     * that it isn't there, it says so and changes nothing. A note not in the vault (renamed or
+     * deleted since the draw), or a block not found, is said in a notice.
+     */
+    async keepLoop(request: ConvertRequest, value: string): Promise<void> {
+        const editor = ownEditorOf(this.app, request.sourcePath, request.el)
+        const file = this.app.vault.getAbstractFileByPath(request.sourcePath)
+        const text = editor
+            ? editorText(editor)
+            : file instanceof TFile
+              ? fileText(this.app, file)
+              : null
+        if (!text) {
+            this.notify(t('texttab.error.keepLoopNoNote'))
+            return
+        }
+        const section = request.section()
+        const made: { before?: string; after?: string; open?: number } = {}
+        try {
+            const changed = await text.edit((lines) => {
+                const block = findBlock(lines, request.language, request.source, section)
+                if (!block) return null
+                made.open = block.open
+                made.before = block.body.join('\n')
+                made.after = withSetting(made.before, 'loop', value)
+                return replaceBody(block, made.after)
+            })
+            if (!changed) {
+                this.notify(t('texttab.error.blockNotFound'))
+                return
+            }
+        } catch (error: unknown) {
+            this.notify(
+                t('texttab.error.keepLoop', {
+                    message: error instanceof Error ? error.message : String(error)
+                })
+            )
+            return
+        }
+        if (editor) return
+        const { before, after, open } = made
+        if (before === undefined || after === undefined || open === undefined) return
+        this.noticeWithUndo(t('texttab.notice.loopKept', { value }), async () => {
+            const text = this.textOf(request.sourcePath)
+            const undone = text
+                ? await undoConversion(text, request.language, after, before, open).catch(
+                      () => false
+                  )
+                : false
+            this.notify(undone ? t('texttab.notice.blockBack') : t('texttab.error.undoBlock'))
+        })
     }
 
     /** Edit this text tab as alphaTex: the block at the cursor. */
@@ -342,11 +424,11 @@ export class TextTabConverter {
                 return replaceBody(block, converted)
             })
             if (!changed || !found.done) {
-                new Notice(t('texttab.error.tabNotFound'))
+                this.notify(t('texttab.error.tabNotFound'))
                 return
             }
         } catch (error: unknown) {
-            new Notice(
+            this.notify(
                 t('texttab.error.convert', {
                     message: error instanceof Error ? error.message : String(error)
                 })
@@ -370,7 +452,7 @@ export class TextTabConverter {
         const undone = text
             ? await undoConversion(text, language, converted, source).catch(() => false)
             : false
-        new Notice(undone ? t('texttab.notice.undone') : t('texttab.error.undo'))
+        this.notify(undone ? t('texttab.notice.undone') : t('texttab.error.undo'))
     }
 }
 
@@ -387,14 +469,36 @@ function undoNotice(message: string, undo: () => Promise<void>): void {
     const notice = new Notice(fragment, 10_000)
 }
 
-/** Gives a converted block its text tab back; false when the block changed or is gone. */
+/**
+ * Gives a block the text it had (a converted block its text tab, a kept loop the line it had);
+ * false when the block changed or is gone. With `open`, the block is the one that opens on that
+ * line, with the text `converted`, and no other (Keep: two copies of a riff can have that text);
+ * without it, the only block of the note with that text.
+ */
 export const undoConversion = (
     text: NoteText,
     language: string,
     converted: string,
-    source: string
+    source: string,
+    open?: number
 ): Promise<boolean> =>
     text.edit((lines) => {
-        const block = findBlock(lines, language, converted, null)
+        const block =
+            open === undefined
+                ? findBlock(lines, language, converted, null)
+                : blockOpenAt(lines, language, converted, open)
         return block ? replaceBody(block, source) : null
     })
+
+/** The `language` block that opens on line `open` with the text `source`; null when there's none. */
+export const blockOpenAt = (
+    lines: string[],
+    language: string,
+    source: string,
+    open: number
+): CodeBlock | null => {
+    const block = codeBlocks(lines).find((b) => b.open === open)
+    return block?.language === language && comparable(block.body) === comparable(source.split('\n'))
+        ? block
+        : null
+}

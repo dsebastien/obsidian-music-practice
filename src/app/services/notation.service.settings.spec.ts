@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'bun:test'
-import { TAB_SETTING_KEYS, splitSettings, textTabSource, withStaves } from './notation.service'
+import { splitSettings, textTabSource, withSetting, withStaves } from './notation.service'
 import { convertedTab } from './text-tab.service'
 import { textTabToAlphaTex } from '@dsebastien/music-notation'
-import { parseTabSource } from '@dsebastien/music-notation/tab'
+import { TAB_SETTING_KEYS, parseTabSource } from '@dsebastien/music-notation/tab'
+import type { TabSettingKey } from '@dsebastien/music-notation/tab'
 
 /**
  * Every setting line a tab block takes, passed through as a setting on each kind of block: a
- * plain-text tab, alphaTex, a `file:` block. The library exports no list of its keys, so the
- * plugin keeps one (`TAB_SETTING_KEYS`), compared here with the parser of the library installed.
+ * plain-text tab, alphaTex, a `file:` block. The keys are the library's own (`TAB_SETTING_KEYS`,
+ * music-notation 0.31.0), so a key it adds is a setting here too; the end of the settings is
+ * compared with the library's parser (`texLine`).
  */
 
 const TEXT = 'e|-----0---|\nB|---1-----|\nG|-2-------|\nD|---------|\nA|---------|\nE|---------|'
 
-/** A line with a value the library takes, for each key. */
-const SAMPLE: Record<(typeof TAB_SETTING_KEYS)[number], string> = {
+/** A line with a value the library takes, for each key: a new key fails the typecheck here. */
+const SAMPLE: Record<TabSettingKey, string> = {
     staves: 'staves: both',
     file: 'file: [[Song.gp]]',
     track: 'track: 1',
@@ -27,43 +29,20 @@ const SAMPLE: Record<(typeof TAB_SETTING_KEYS)[number], string> = {
     loop: 'loop: 5-8'
 }
 
-/** Keys the plugin knows before the library installed reads them (`loop:` comes with 0.31.0). */
-const AHEAD = ['loop']
-
-/** The keys of the library's own `SETTING` pattern, read from its built `tab` entry. */
-async function libraryKeys(): Promise<string[]> {
-    const path = Bun.resolveSync('@dsebastien/music-notation/tab', import.meta.dir)
-    const code = await Bun.file(path).text()
-    const pattern = /\bSETTING\s*=\s*\/\^\\s\*\(([^)]+)\)/.exec(code)
-    if (!pattern) throw new Error(`no SETTING pattern in ${path}: read its parseTabSource again`)
-    // `tracks?` is `track` and `tracks`.
-    return pattern[1]!
-        .split('|')
-        .flatMap((key) => (key.endsWith('s?') ? [key.slice(0, -2), key.slice(0, -1)] : [key]))
-}
-
-/** How many lines of a block are settings (blank lines after them too), as the plugin splits it. */
+/**
+ * How many lines of a block are settings (blank lines after them too), as the plugin splits it:
+ * all of them when nothing follows (a `file:` block).
+ */
 const settingLines = (source: string): number => {
     const { rest } = splitSettings(source)
-    return source.split('\n').length - rest.split('\n').length
+    const lines = source.split('\n').length
+    return rest ? lines - rest.split('\n').length : lines
 }
 
 describe('The setting lines of a tab block', () => {
-    it('are the keys of the library: none missing, none extra but the ones ahead of it', async () => {
-        const library = await libraryKeys()
-        const own: string[] = [...TAB_SETTING_KEYS]
-        expect(library.filter((key) => !own.includes(key))).toEqual([])
-        const extra = own.filter((key) => !library.includes(key))
-        expect(extra.filter((key) => !AHEAD.includes(key))).toEqual([])
-        // A key the library reads now is no longer ahead of it: the bump that brings it (`loop`
-        // with 0.31.0) takes it out of AHEAD.
-        expect(AHEAD.filter((key) => library.includes(key))).toEqual([])
-    })
-
-    it('end where the library ends them, for each key and its sample line', async () => {
-        for (const key of await libraryKeys()) {
-            const line = SAMPLE[key as keyof typeof SAMPLE]
-            expect(line).toBeDefined()
+    it('end where the library ends them, for each key and its sample line', () => {
+        for (const key of TAB_SETTING_KEYS) {
+            const line = SAMPLE[key]
             for (const source of [
                 `${line}\n:4 0.6 2.5`,
                 `staves: tab\n// a comment\n${line}\n\n:4 0.6 2.5`,
@@ -89,6 +68,41 @@ describe('The setting lines of a tab block', () => {
         expect(splitSettings(`solo: 2\n${TEXT}`).settings).toEqual(['solo: 2'])
         // Not a text tab after it: a setting with a wrong value (the library says so).
         expect(splitSettings('mute: the intro\n:4 0.6').settings).toEqual(['mute: the intro'])
+    })
+
+    it("end at a text tab's Loop: label, as in the library (a name or nothing: no parts)", () => {
+        const CRLF = TEXT.replace(/\n/g, '\r\n')
+        const cases: [string, string[]][] = [
+            [`Loop: x4\n${TEXT}`, []],
+            [`Loop:\n${TEXT}`, []],
+            [`Loop: (x2)\n${TEXT}`, []],
+            [`staves: both\nLoop: x4\n${TEXT}`, ['staves: both']],
+            [`staves: both\r\nLoop: x4\r\n${CRLF}`, ['staves: both\r']],
+            // Bars are a setting; bars typed wrong too (the library says so above the music).
+            [`loop: 5-8\n${TEXT}`, ['loop: 5-8']],
+            [`loop: 8-5\n${TEXT}`, ['loop: 8-5']],
+            // alphaTex has parts: a name there is a setting.
+            ['loop: Chorus\n:4 0.6 2.5', ['loop: Chorus']]
+        ]
+        for (const [source, settings] of cases) {
+            expect(splitSettings(source).settings).toEqual(settings)
+            expect(settingLines(source)).toBe(parseTabSource('tab', source).texLine)
+        }
+        // A file has parts too.
+        expect(splitSettings('file: [[Song.gp]]\nloop: Chorus').settings).toEqual([
+            'file: [[Song.gp]]',
+            'loop: Chorus'
+        ])
+        // The label stays in the tab: the library gets no `loop:` line, so no message.
+        const drawn = parseTabSource('tab', textTabSource(`Loop: x4\n${TEXT}`)!)
+        expect(drawn.loop).toBeNull()
+        expect(drawn.notes).toEqual([])
+    })
+
+    it("still splits a block the library can't read (a wrong staves: line)", () => {
+        const source = `staves: all\nLoop: x4\n${TEXT}`
+        expect(() => parseTabSource('tab', source)).toThrow()
+        expect(splitSettings(source).settings).toEqual(['staves: all', 'Loop: x4'])
     })
 
     for (const key of TAB_SETTING_KEYS) {
@@ -145,8 +159,8 @@ describe('The setting lines of a tab block', () => {
         expect(parseTabSource('tab', withStaves(source, 'score')).staves).toBe('score')
     })
 
-    it('keeps the value as written: a part name, a comment after it, any case', () => {
-        for (const line of ['loop: Chorus (2)', 'loop: 5-8 // the hard bit', 'Loop: Verse 1']) {
+    it('keeps the value as written: bars, a comment after it, any case', () => {
+        for (const line of ['loop: 5-8 // the hard bit', 'Loop: 5 - 8', 'LOOP: 7']) {
             expect(textTabSource(`${line}\n${TEXT}`)).toBe(`${line}\n${textTabToAlphaTex(TEXT)!}`)
         }
     })
@@ -207,4 +221,103 @@ describe('The setting lines of a tab block', () => {
             expect(splitSettings(source).settings).toEqual(settings)
         })
     }
+
+    it('end where the library ends them, over the blocks of the Keep review', () => {
+        const CRLF = TEXT.replace(/\n/g, '\r\n')
+        // Labels and settings above a text tab, alphaTex and file: blocks, CRLF.
+        const blocks = [
+            `Loop: x4\n${TEXT}`,
+            `Loop:\n${TEXT}`,
+            `Loop: (x2)\n${TEXT}`,
+            `Loop: ×4\n${TEXT}`,
+            `Loop: // note\n${TEXT}`,
+            `staves: both\nLoop: x4\n${TEXT}`,
+            `staves: both\r\nLoop: x4\r\n${CRLF}`,
+            `loop: 5-8\n${TEXT}`,
+            `loop: 8-5\n${TEXT}`,
+            `loop: Chorus\n${TEXT}`,
+            'loop: Chorus\n:4 0.6 2.5',
+            `loop: 5-8\r\n${CRLF}`,
+            'loop: 1-2\nstaves: tab\n// the riff\nLoop : 3\n\n:4 0.6 2.5',
+            `hand: up\nSolo:\n${TEXT}`,
+            `Solo:\n${TEXT}`,
+            `Solo: (bars 9-16)\n${TEXT}`,
+            `Mute: x2\n${TEXT}`,
+            `staves: both\nmute: the intro\n${TEXT}`,
+            `solo: 2\n${TEXT}`,
+            `mute: 0\n${TEXT}`,
+            `solo:2,3\n${TEXT}`,
+            'mute: the intro\n:4 0.6',
+            `file: [[Song.gp]]\nsolo: the end\n${TEXT}`,
+            'file: [[Song.gp]]\nloop: Chorus',
+            `file: [[|x]]\nsolo: the end\n${TEXT}`,
+            `file: [[a.gp]]\nfile:\nSolo:\n${TEXT}`,
+            `staves : both\n${TEXT}`,
+            `  staves: both\n${TEXT}`,
+            'layout: line\r\n// a comment\r\n\r\nnames: on\r\n\r\n:4 0.6 2.5'
+        ]
+        expect(blocks).toHaveLength(29)
+        for (const source of blocks) {
+            expect([source, settingLines(source)]).toEqual([
+                source,
+                parseTabSource('tab', source).texLine
+            ])
+        }
+    })
+})
+
+describe('withSetting: Keep writes its loop: line in the block', () => {
+    it('adds a first line when the block has none', () => {
+        expect(withSetting(':4 0.6 2.5', 'loop', '5-8')).toBe('loop: 5-8\n:4 0.6 2.5')
+        expect(withSetting('staves: tab\n:4 0.6', 'loop', 'Chorus (2)')).toBe(
+            'loop: Chorus (2)\nstaves: tab\n:4 0.6'
+        )
+        expect(parseTabSource('tab', withSetting(':4 0.6 2.5', 'loop', '5-8')).loop).toEqual({
+            value: '5-8',
+            bars: [5, 8]
+        })
+    })
+
+    it('changes the last loop: line among the settings in place, the one the library reads', () => {
+        const source = 'loop: 1-2\nstaves: tab\n// the riff\nLoop : 3\n\n:4 0.6 2.5'
+        expect(withSetting(source, 'loop', '5-8')).toBe(
+            'loop: 1-2\nstaves: tab\n// the riff\nloop: 5-8\n\n:4 0.6 2.5'
+        )
+        expect(parseTabSource('tab', withSetting(source, 'loop', '5-8')).loop?.value).toBe('5-8')
+        // A wrong value is changed too.
+        expect(withSetting('loop: 8-5\n:4 0.6', 'loop', '5')).toBe('loop: 5\n:4 0.6')
+    })
+
+    it('keeps a comment at the end of the line it changes', () => {
+        expect(withSetting('loop: 3 // the hard bit\n:4 0.6', 'loop', '5-8')).toBe(
+            'loop: 5-8 // the hard bit\n:4 0.6'
+        )
+        expect(withSetting('loop: Verse//slow\r\n:4 0.6', 'loop', 'Chorus')).toBe(
+            'loop: Chorus//slow\r\n:4 0.6'
+        )
+    })
+
+    it('keeps the line ends of a CRLF block', () => {
+        expect(withSetting('loop: 3\r\nstaves: tab\r\n:4 0.6', 'loop', '5-8')).toBe(
+            'loop: 5-8\r\nstaves: tab\r\n:4 0.6'
+        )
+        expect(withSetting('staves: tab\r\n:4 0.6', 'loop', '5-8')).toBe(
+            'loop: 5-8\r\nstaves: tab\r\n:4 0.6'
+        )
+    })
+
+    it('leaves a loop: line that is no setting: after the music, or a text tab label', () => {
+        expect(withSetting(':4 0.6\nloop: 3', 'loop', '5-8')).toBe('loop: 5-8\n:4 0.6\nloop: 3')
+        const tab = withSetting(`Loop: x4\n${TEXT}`, 'loop', '5-8')
+        expect(tab).toBe(`loop: 5-8\nLoop: x4\n${TEXT}`)
+        // The library reads the new line, and the label stays in the tab.
+        const read = parseTabSource('tab', tab)
+        expect([read.loop?.value, read.texLine, read.fromText]).toEqual(['5-8', 1, true])
+    })
+
+    it('writes any setting: Keep this view is withSetting on staves:', () => {
+        for (const source of [':4 0.6', 'staves: tab\nloop: 5\n:4 0.6', `mute: 2\n${TEXT}`]) {
+            expect(withStaves(source, 'both')).toBe(withSetting(source, 'staves', 'both'))
+        }
+    })
 })
