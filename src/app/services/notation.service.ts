@@ -27,7 +27,7 @@ import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
 import { onNextStyleChange } from './theme-watch'
 import { KeepFocus, blockHolder } from './keep-focus'
 import type { KeepKind } from './keep-focus'
-import { keepReadingViewOnTaps } from './player-taps'
+import { keepReadingViewOnTaps, keepSourceHiddenOnClicks } from './player-taps'
 import type { BlockPlace } from './keep-focus'
 import type { TextTabView } from '../ui/text-tab-view'
 
@@ -57,6 +57,20 @@ export interface TabHost {
      * no Keep without it. It writes later: the block's `onKeepLoop` returns at once.
      */
     keepLoop?: (request: ConvertRequest, value: string) => void
+    /**
+     * Keep's check, before the click reaches the chip: false when the block can't be written now
+     * (it says why in a notice); the click then stops there, so the block neither hides Keep nor
+     * says "Loop kept". Without it, every click goes on.
+     */
+    checkKeepLoop?: (request: ConvertRequest) => boolean
+    /**
+     * Where a block is in its note when Obsidian gives no section for it (a callout in live
+     * preview): from the editor of its pane; null when it can't tell.
+     */
+    editorSection?: (
+        el: HTMLElement,
+        sourcePath: string
+    ) => Pick<MarkdownSectionInformation, 'lineStart' | 'lineEnd' | 'text'> | null
     /**
      * Settings → Playback → Volume (0 to 1), read at each Play: the tab and score bar has no
      * volume of its own since music-notation 0.18 (#82); a change is heard at once (#85).
@@ -97,8 +111,14 @@ export interface ConvertRequest {
     language: TabLanguage
     source: string
     sourcePath: string
-    /** Where Obsidian drew the block from, read when the button is selected. */
-    section: () => Pick<MarkdownSectionInformation, 'lineStart' | 'lineEnd'> | null
+    /**
+     * Where Obsidian drew the block from, read when the button is selected, with the note's text
+     * when it gives it; from the editor when Obsidian gives none (`TabHost.editorSection`).
+     */
+    section: () =>
+        | (Pick<MarkdownSectionInformation, 'lineStart' | 'lineEnd'> &
+              Partial<Pick<MarkdownSectionInformation, 'text'>>)
+        | null
 }
 
 /**
@@ -265,11 +285,18 @@ export function showSource(el: HTMLElement, source: string, line: number | null)
  * "Loop kept". False when it can't take it (a hidden copy).
  */
 function keptFocus(result: TabResult, kind: KeepKind): boolean {
-    if (kind === 'view') return result.focusSettings()
-    if (!result.focusLoopClear() && !result.focusSettings()) return false
-    result.sayLoopKept()
+    if (!focusAgain(result, kind)) return false
+    if (kind === 'loop') result.sayLoopKept()
     return true
 }
+
+/** The focus back on the new block's control after a Keep (`keptFocus`), nothing said. */
+const focusAgain = (result: TabResult, kind: KeepKind): boolean =>
+    kind === 'view' ? result.focusSettings() : result.focusLoopClear() || result.focusSettings()
+
+/** Whether a click is on the Keep of a loop's chip (the library's `mn-tab-keep-loop` button). */
+const isKeepLoop = (target: EventTarget | null): boolean =>
+    !!(target as Partial<Element> | null)?.closest?.('.mn-tab-keep-loop')
 
 /**
  * A tab or score block: alphaTab is loaded on the first one, then the score draws and plays.
@@ -340,6 +367,10 @@ class TabChild extends MarkdownRenderChild {
         // Taps on its player never switch the note to editing (#175).
         keepReadingViewOnTaps(el, (target, type, listener) =>
             this.registerDomEvent(target, type, listener)
+        )
+        // Clicks on its buttons never turn a callout around it into text in live preview.
+        keepSourceHiddenOnClicks(el, (target, type, listener, options) =>
+            this.registerDomEvent(target, type, listener, options)
         )
         if (el.isConnected) this.draw()
         else this.register(el.onNodeInserted(() => this.draw(), true))
@@ -705,24 +736,28 @@ export class NotationBlocks {
                     asCode(el, language, source)
                     return
                 }
+                // Where the block is in its note: Obsidian's section, else the editor's (a block
+                // in a callout in live preview has no section).
+                const section = () =>
+                    ctx.getSectionInfo(el) ?? tabs.editorSection?.(el, ctx.sourcePath) ?? null
                 const request: ConvertRequest = {
                     el,
                     language,
                     source,
                     sourcePath: ctx.sourcePath,
-                    section: () => ctx.getSectionInfo(el)
+                    section
                 }
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
                 const inNote = /\.md$/i.test(ctx.sourcePath)
-                const { convert, keepView, keepLoop } = tabs
+                const { convert, keepView, keepLoop, checkKeepLoop } = tabs
                 // The block's place, read when asked (Keep this view's focus): its note, its
                 // section's line, its pane or embed, its text.
                 const place = (): BlockPlace | null => {
-                    const section = ctx.getSectionInfo(el)
-                    return section
+                    const at = section()
+                    return at
                         ? {
                               sourcePath: ctx.sourcePath,
-                              line: section.lineStart,
+                              line: at.lineStart,
                               source,
                               holder: blockHolder(el)
                           }
@@ -748,18 +783,21 @@ export class NotationBlocks {
                               return at !== null
                           }
                         : null
-                // The note redraws the block after the write: the new one gets the focus back.
+                // The note redraws the block after the write: the new one gets the focus back,
+                // and holds it a moment (Obsidian can still move it, or its editor take it).
                 const drawn = inNote
                     ? (result: TabResult) =>
                           void this.keepFocus.settle(
                               place(),
                               el.ownerDocument,
                               (kind) => keptFocus(result, kind),
-                              (kind) => kind !== 'loop' || result.sayLoopKept()
+                              (kind) => kind !== 'loop' || result.sayLoopKept(),
+                              { block: el, again: (kind) => focusAgain(result, kind) }
                           )
                     : null
                 // A plain-text tab draws as tablature, converted in memory at each draw (#84);
                 // one the library can't read, or a blank stave (a template), stays text.
+                let child: TabChild
                 if (isTextTab(source)) {
                     const tex = textTabSource(source)
                     if (tex === null) {
@@ -767,27 +805,23 @@ export class NotationBlocks {
                         return
                     }
                     const edit = convert && inNote ? () => convert(request) : null
-                    ctx.addChild(
-                        new TabChild(
-                            el,
-                            language,
-                            tex,
-                            tabs,
-                            ctx.sourcePath,
-                            this.liveTabs,
-                            {
-                                text: source,
-                                edit
-                            },
-                            keep,
-                            drawn,
-                            loop
-                        )
+                    child = new TabChild(
+                        el,
+                        language,
+                        tex,
+                        tabs,
+                        ctx.sourcePath,
+                        this.liveTabs,
+                        {
+                            text: source,
+                            edit
+                        },
+                        keep,
+                        drawn,
+                        loop
                     )
-                    return
-                }
-                ctx.addChild(
-                    new TabChild(
+                } else {
+                    child = new TabChild(
                         el,
                         language,
                         source,
@@ -799,7 +833,23 @@ export class NotationBlocks {
                         drawn,
                         loop
                     )
-                )
+                }
+                // Keep's check, before the click reaches the chip: when the block can't be
+                // written, the click stops here (a notice says why), so Keep stays and the
+                // block says nothing.
+                if (loop && checkKeepLoop) {
+                    child.registerDomEvent(
+                        el,
+                        'click',
+                        (event) => {
+                            if (!isKeepLoop(event.target) || checkKeepLoop(request)) return
+                            event.stopPropagation()
+                            event.preventDefault()
+                        },
+                        { capture: true }
+                    )
+                }
+                ctx.addChild(child)
             })
             this.registered.add(language)
         } catch {

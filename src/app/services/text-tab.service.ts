@@ -144,7 +144,9 @@ const comparable = (lines: string[]): string =>
 
 /**
  * The `language` block of a note whose text is `source`: the one in `section` (where Obsidian
- * drew it), else the only one in the note; null when there's none, or several and no section.
+ * drew it), else the only one in the note; null when there's none, several and no section, or
+ * several in the section (two copies in one callout, or in a callout and one inside it: nothing
+ * tells which one was drawn, so none is written).
  */
 export function findBlock(
     lines: string[],
@@ -157,9 +159,10 @@ export function findBlock(
         (b) => b.language === language && comparable(b.body) === wanted
     )
     const inSection = section
-        ? same.find((b) => b.close >= section.lineStart && b.open <= section.lineEnd)
-        : undefined
-    return inSection ?? (same.length === 1 ? same[0]! : null)
+        ? same.filter((b) => b.close >= section.lineStart && b.open <= section.lineEnd)
+        : []
+    if (inSection.length > 1) return null
+    return inSection[0] ?? (same.length === 1 ? same[0]! : null)
 }
 
 /** A block's new text, each line with the block's prefix (callouts, lists). */
@@ -341,6 +344,29 @@ export class TextTabConverter {
                 })
             )
         }
+    }
+
+    /**
+     * Keep's check, before the click reaches the loop's chip: whether the block is there to write
+     * in, in the text the write reads: the editor of its pane in editing view, else the note's text
+     * Obsidian drew its section from (none: true, the write finds out). False, with the notice
+     * that says why, when it isn't there, or when the note isn't in the vault.
+     */
+    checkKeepLoop(request: ConvertRequest): boolean {
+        const editor = ownEditorOf(this.app, request.sourcePath, request.el)
+        if (
+            !editor &&
+            !(this.app.vault.getAbstractFileByPath(request.sourcePath) instanceof TFile)
+        ) {
+            this.notify(t('texttab.error.keepLoopNoNote'))
+            return false
+        }
+        const section = request.section()
+        const text = editor ? editor.getValue() : section?.text
+        if (text === undefined) return true
+        if (findBlock(text.split(/\r?\n/), request.language, request.source, section)) return true
+        this.notify(t('texttab.error.blockNotFound'))
+        return false
     }
 
     /**

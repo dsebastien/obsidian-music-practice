@@ -156,6 +156,36 @@ describe('findBlock', () => {
         expect(findBlock(lines, 'score', TAB, null)).toBeNull()
         expect(findBlock(lines, 'tab', 'e|---|', { lineStart: 0, lineEnd: 7 })).toBeNull()
     })
+
+    it('finds none when the section holds two blocks with that text: never a write in the wrong one', () => {
+        // Two copies in one callout, and the same tab in an outer and an inner callout: one
+        // section each time, and nothing tells which copy was drawn where.
+        const twins = [
+            '> [!note]',
+            '> ```tab',
+            '> :4 0.6',
+            '> ```',
+            '>',
+            '> ```tab',
+            '> :4 0.6',
+            '> ```'
+        ]
+        const nested = [
+            '> ```tab',
+            '> :4 0.6',
+            '> ```',
+            '> > [!tip]',
+            '> > ```tab',
+            '> > :4 0.6',
+            '> > ```'
+        ]
+        expect(findBlock(twins, 'tab', ':4 0.6', { lineStart: 0, lineEnd: 7 })).toBeNull()
+        expect(findBlock(nested, 'tab', ':4 0.6', { lineStart: 0, lineEnd: 6 })).toBeNull()
+        // One copy in the section, the other outside it: the one in the section.
+        const apart = [...twins.slice(0, 4), '', ...twins.slice(5)]
+        expect(findBlock(apart, 'tab', ':4 0.6', { lineStart: 0, lineEnd: 3 })?.open).toBe(1)
+        expect(findBlock(apart, 'tab', ':4 0.6', { lineStart: 5, lineEnd: 7 })?.open).toBe(5)
+    })
 })
 
 describe('convertedTab', () => {
@@ -534,6 +564,127 @@ describe('Keep writes the loop: line into the block (music-notation 0.31.0)', ()
         expect(said).toEqual(["Couldn't keep the loop: the note isn't in the vault anymore."])
     })
 
+    describe('The check before the click reaches the chip: is the block there to write in?', () => {
+        it('in editing view: yes when the editor of its pane has it', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('source', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 0.6'))).toBe(true)
+            // In a callout, the section from the editor picks it among blocks with its text.
+            expect(
+                converter.checkKeepLoop({
+                    ...request(el, 'score', 'loop: 1 // slow\n:4 C4'),
+                    section: () => ({ lineStart: 4, lineEnd: 7 })
+                })
+            ).toBe(true)
+            expect(said).toEqual([])
+        })
+
+        it("in editing view: no, and a notice says so, when the editor hasn't it", () => {
+            const el = {}
+            const own = paneOf('source', [el])
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(own).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 9.9'))).toBe(false)
+            expect(own.changes).toEqual([])
+            expect(said).toEqual([
+                "Couldn't find this block in the note: it may have changed. Try again."
+            ])
+        })
+
+        it('in reading view: the text Obsidian drew its section from', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('preview', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            const drawnFrom = (text: string) => ({
+                ...request(el, 'tab', ':4 0.6'),
+                section: () => ({ lineStart: 1, lineEnd: 3, text })
+            })
+            expect(converter.checkKeepLoop(drawnFrom(NOTE.join('\n')))).toBe(true)
+            expect(converter.checkKeepLoop(drawnFrom('# Song\n```tab\n:4 9.9\n```'))).toBe(false)
+            // No section text to read: the write finds out.
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 9.9'))).toBe(true)
+            expect(said).toHaveLength(1)
+        })
+
+        it('in reading view: a note with CRLF line ends', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('preview', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(
+                converter.checkKeepLoop({
+                    ...request(el, 'tab', ':4 0.6'),
+                    section: () => ({ lineStart: 1, lineEnd: 3, text: NOTE.join('\r\n') })
+                })
+            ).toBe(true)
+            expect(said).toEqual([])
+        })
+
+        it("in editing view: the editor's text decides, the file isn't asked", () => {
+            const el = {}
+            const own = paneOf('source', [el])
+            const app = fake<App>({
+                workspace: { getLeavesOfType: () => [{ view: own.view }] },
+                vault: { getAbstractFileByPath: () => null }
+            })
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 0.6'))).toBe(true)
+            expect(said).toEqual([])
+        })
+
+        it('yes for a copy of a riff in its own section, another copy elsewhere in the note', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('preview', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            const text = ['> ```tab', '> :4 0.6', '> ```', '', '> ```tab', '> :4 0.6', '> ```']
+            expect(
+                converter.checkKeepLoop({
+                    ...request(el, 'tab', ':4 0.6'),
+                    section: () => ({ lineStart: 4, lineEnd: 6, text: text.join('\n') })
+                })
+            ).toBe(true)
+            expect(said).toEqual([])
+        })
+
+        it("no, and a notice says so, when the note isn't in the vault", () => {
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf().app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(
+                converter.checkKeepLoop({ ...request({}, 'tab', ':4 0.6'), sourcePath: 'Gone.md' })
+            ).toBe(false)
+            expect(said).toEqual(["Couldn't keep the loop: the note isn't in the vault anymore."])
+        })
+    })
+
     describe('Undo finds the kept block at its place, checked against its text', () => {
         /** A note with two copies of a riff, the first one with its loop already kept. */
         const TWIN = ['# Song', '```tab', 'loop: 5-8', ':4 0.6', '```', '```tab', ':4 0.6', '```']
@@ -596,4 +747,128 @@ describe('Keep writes the loop: line into the block (music-notation 0.31.0)', ()
             ])
         })
     })
+})
+
+describe('Two blocks with the same text in one section: no write in a block that is not surely the one', () => {
+    const quoted = (prefix: string, text: string) => text.split('\n').map((l) => `${prefix}${l}`)
+    /** One callout with two copies of a riff (Obsidian gives one section: the callout). */
+    const twinsOf = (source: string) => [
+        '# Song',
+        '> [!note] Riffs',
+        '> ```tab',
+        ...quoted('> ', source),
+        '> ```',
+        '>',
+        '> ```tab',
+        ...quoted('> ', source),
+        '> ```'
+    ]
+    /** The same riff in an outer callout and in a callout inside it. */
+    const nestedOf = (source: string) => [
+        '# Song',
+        '> [!note] Riffs',
+        '> ```tab',
+        ...quoted('> ', source),
+        '> ```',
+        '> > [!tip] Again',
+        '> > ```tab',
+        ...quoted('> > ', source),
+        '> > ```'
+    ]
+
+    /** The note in a pane in `mode`, through its editor (live preview) or its file (reading view). */
+    function setup(lines: string[], mode: 'source' | 'preview') {
+        const el = {}
+        const changes: EditorChange[] = []
+        const editor = fake<Editor>({
+            getValue: () => lines.join('\n'),
+            getLine: (n: number) => lines[n] ?? '',
+            transaction: (tx: EditorTransaction) => changes.push(...(tx.changes ?? []))
+        })
+        const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, {
+            file: { path: 'Song.md' },
+            getMode: () => mode,
+            containerEl: { contains: (n: unknown) => n === el },
+            editor
+        })
+        const state = { text: lines.join('\n') }
+        const file: unknown = Object.create(TFile.prototype)
+        const app = fake<App>({
+            workspace: { getLeavesOfType: () => [{ view }] },
+            vault: {
+                getAbstractFileByPath: (path: string) => (path === 'Song.md' ? file : null),
+                process: (_file: TFile, fn: (data: string) => string) => {
+                    state.text = fn(state.text)
+                    return Promise.resolve(state.text)
+                }
+            }
+        })
+        const notices: string[] = []
+        const said: string[] = []
+        const converter = new TextTabConverter(
+            app,
+            (message) => notices.push(message),
+            (message) => said.push(message)
+        )
+        // The section of the callout, as reading view and the editor (live preview) give it.
+        const request = (source: string) => ({
+            el: fake<HTMLElement>(el),
+            language: 'tab' as const,
+            source,
+            sourcePath: 'Song.md',
+            section: () => ({ lineStart: 1, lineEnd: lines.length - 1, text: lines.join('\n') })
+        })
+        /** Nothing written: no editor change, the file as it was, no Undo offered. */
+        const untouched = () => {
+            expect(changes).toEqual([])
+            expect(state.text).toBe(lines.join('\n'))
+            expect(notices).toEqual([])
+        }
+        return { converter, request, said, untouched }
+    }
+
+    for (const [shape, of] of [
+        ['two copies in one callout', twinsOf],
+        ['an outer and an inner callout', nestedOf]
+    ] as const) {
+        for (const mode of ['source', 'preview'] as const) {
+            const where = `${shape}, ${mode === 'source' ? 'live preview' : 'reading view'}`
+
+            it(`Keep: the check stops the click, with the notice (${where})`, () => {
+                const { converter, request, said, untouched } = setup(of(':4 0.6'), mode)
+                expect(converter.checkKeepLoop(request(':4 0.6'))).toBe(false)
+                untouched()
+                expect(said).toEqual([
+                    "Couldn't find this block in the note: it may have changed. Try again."
+                ])
+            })
+
+            it(`Keep: writes nothing, says so (${where})`, async () => {
+                const { converter, request, said, untouched } = setup(of(':4 0.6'), mode)
+                await converter.keepLoop(request(':4 0.6'), '5-8')
+                untouched()
+                expect(said).toEqual([
+                    "Couldn't find this block in the note: it may have changed. Try again."
+                ])
+            })
+
+            it(`Keep this view: writes nothing, says so (${where})`, async () => {
+                const { converter, request, said, untouched } = setup(of(':4 0.6'), mode)
+                await converter.keepView(request(':4 0.6'), 'score')
+                untouched()
+                expect(said).toEqual([
+                    "Couldn't find this block in the note: it may have changed. Try again."
+                ])
+            })
+
+            it(`Edit as alphaTex: converts nothing, says so (${where})`, async () => {
+                const { converter, request, said, untouched } = setup(of(TAB), mode)
+                await converter.convertBlock(request(TAB))
+                untouched()
+                expect(said).toEqual([
+                    "Couldn't find this text tab in the note: it may have changed. Try again."
+                ])
+            })
+        }
+    }
 })
