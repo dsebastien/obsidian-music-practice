@@ -10,7 +10,14 @@
  * Its place: its note, the line Obsidian gives its section (the line goes inside the block, so
  * that line stays), the pane or embed it shows in, and the text it will have. A callout or a list
  * is one section, so its blocks share a line; two panes on one note, or an embed of it, share the
- * note and the line: the pane or embed, and the new text, tell them apart.
+ * note and the line: the pane or embed, and the new text, tell them apart. Texts are compared line
+ * by line without the spaces around each line: live preview gives a list item's block its lines
+ * with their indentation, and the new line is written with that indentation.
+ *
+ * Once the new block took the focus, it holds it a moment (`KEEP_HOLD_MS`): Obsidian can still
+ * move the new block in the page (a callout or an embed drawn again: a moved element loses the
+ * focus to the page body), or the editor around an embed can take the focus. The block's control
+ * then gets it back. A key or a click of the user, or a focus that goes anywhere else, ends that.
  */
 
 import type { Later } from './tab-drop'
@@ -36,6 +43,48 @@ export type KeepKind = 'view' | 'loop'
 /** A request is forgotten after this long (the new block draws within a second or two). */
 export const KEEP_FOCUS_MS = 5000
 
+/**
+ * How long the new block holds the focus it took (Obsidian moved it, or the editor took the focus,
+ * within 0.6 s in the checks).
+ */
+export const KEEP_HOLD_MS = 1000
+
+/** How often a hold looks at the focus, for a focus lost without an event. */
+const HOLD_LOOK_MS = 50
+
+/** How many times a hold gives the focus back at most. */
+const HOLD_TRIES = 3
+
+/**
+ * What a new block needs to hold the focus it took: its element (a newer copy is told from the
+ * focus taken by an element around it), and how to give the focus to its control again.
+ */
+export interface FocusHold {
+    block: HTMLElement
+    /** Gives the focus to its control again, nothing said; false when it can't. */
+    again: (kind: KeepKind) => boolean
+}
+
+interface Hold {
+    doc: Document
+    /** The place and text of the block that holds it: a newer copy drawn there takes it on. */
+    place: BlockPlace
+    expected: string
+    kind: KeepKind
+    until: number
+    /**
+     * The control holding it now (the element that took the focus; Obsidian can take it out of
+     * the page and put it back), and how to give the focus back to it.
+     */
+    control: Element | null
+    again: (() => boolean) | null
+    /** How many times it gave the focus back. */
+    tries: number
+    /** Listeners: a focus that moved (look again), a key or a click of the user (end). */
+    onFocus: () => void
+    onInput: () => void
+}
+
 interface FocusRequest {
     place: BlockPlace
     /** The text the block has once its view is written. */
@@ -56,6 +105,8 @@ interface FocusRequest {
 
 export class KeepFocus {
     private request: FocusRequest | null = null
+    /** The new block holding the focus it took; null when none does. */
+    private hold: Hold | null = null
     /** Set while the request's own block takes the focus (its `focusin` is no choice). */
     private focusing = false
 
@@ -80,6 +131,7 @@ export class KeepFocus {
         kind: KeepKind = 'view'
     ): void {
         this.end()
+        this.release()
         if (!place) return
         const request: FocusRequest = {
             place,
@@ -113,15 +165,18 @@ export class KeepFocus {
      * the focus. The request is used once, and dropped when it expired. When the focus is on
      * something the user chose in the meantime (an editor, another control), a view request is
      * dropped, and a loop request calls `quietly(kind)` instead (the block says "Loop kept"
-     * without the focus; false: a hidden copy, the request waits for the copy that shows).
+     * without the focus; false: a hidden copy, the request waits for the copy that shows). With
+     * `hold`, the block then holds the focus a moment (`holdFocus`).
      */
     settle(
         place: BlockPlace | null,
         doc: Document,
         focus: (kind: KeepKind) => boolean,
-        quietly: (kind: KeepKind) => boolean = () => true
+        quietly: (kind: KeepKind) => boolean = () => true,
+        hold?: FocusHold
     ): boolean {
         const request = this.request
+        if (!request && place && hold) return this.takeOn(place, doc, hold)
         if (!request || !place) return false
         if (this.now() > request.until) {
             this.end()
@@ -140,13 +195,124 @@ export class KeepFocus {
             this.focusing = false
         }
         if (!took) return false
+        const kind = request.kind
         this.end()
+        if (hold) this.holdFocus(doc, request.place, request.expected, kind, hold)
         return true
     }
 
-    /** Forgets the request (the plugin unloads). */
+    /**
+     * A block drawn at the place of the block that holds the focus, with its text, while that one
+     * is gone (Obsidian drew it once more): when the focus is lost, the new copy takes it, nothing
+     * said again, and holds it on. True when it took the focus.
+     */
+    private takeOn(place: BlockPlace, doc: Document, next: FocusHold): boolean {
+        const hold = this.hold
+        if (!hold || doc !== hold.doc || hold.control?.isConnected) return false
+        if (!samePlace(place, { place: hold.place, expected: hold.expected })) return false
+        if (this.now() > hold.until) {
+            this.release()
+            return false
+        }
+        if (!focusTaken(doc, doc.activeElement, next.block)) return false
+        const kind = hold.kind
+        hold.again = () => next.again(kind)
+        return this.giveBack(hold)
+    }
+
+    /** Gives the focus back through the hold's control (`again`); the hold ends when it can't. */
+    private giveBack(hold: Hold): boolean {
+        if (!hold.again?.()) {
+            this.release()
+            return false
+        }
+        hold.control = hold.doc.activeElement
+        return true
+    }
+
+    /** Forgets the request and the hold (the plugin unloads). */
     clear(): void {
         this.end()
+        this.release()
+    }
+
+    /**
+     * The new block took the focus: for `KEEP_HOLD_MS`, a focus lost (the page body, a removed
+     * element) or taken by an element around the block (the editor) goes back to it (`again`,
+     * `HOLD_TRIES` times at most), looked at on each `focusin` and `focusout` and every
+     * `HOLD_LOOK_MS`; when the block is gone, a newer copy drawn at its place takes it on
+     * (`takeOn`). A key or a click of the user, or a focus anywhere else, ends the hold, as does
+     * the end of its time.
+     */
+    private holdFocus(
+        doc: Document,
+        place: BlockPlace,
+        expected: string,
+        kind: KeepKind,
+        first: FocusHold
+    ): void {
+        this.release()
+        const look = () => {
+            if (this.hold !== hold) return
+            if (this.now() > hold.until) {
+                this.release()
+                return
+            }
+            const control = hold.control
+            // Out of the page: Obsidian moves it (it comes back), or a newer copy of the block
+            // drawn at its place takes it on.
+            if (!control?.isConnected) return
+            const active = doc.activeElement
+            if (active && active.isConnected && control.contains(active)) return
+            if (!focusTaken(doc, active, control) || hold.tries >= HOLD_TRIES) {
+                this.release()
+                return
+            }
+            hold.tries++
+            this.giveBack(hold)
+        }
+        const poll = () => {
+            if (this.hold !== hold) return
+            look()
+            if (this.hold === hold) this.later(doc, poll, HOLD_LOOK_MS)
+        }
+        const hold: Hold = {
+            doc,
+            place,
+            expected,
+            kind,
+            until: this.now() + KEEP_HOLD_MS,
+            control: doc.activeElement,
+            again: () => first.again(kind),
+            tries: 0,
+            onFocus: () => this.later(doc, look, 0),
+            onInput: () => {
+                if (this.hold === hold) this.release()
+            }
+        }
+        this.hold = hold
+        doc.addEventListener('focusin', hold.onFocus, true)
+        doc.addEventListener('focusout', hold.onFocus, true)
+        doc.addEventListener('keydown', hold.onInput, true)
+        doc.addEventListener('pointerdown', hold.onInput, true)
+        this.later(doc, poll, HOLD_LOOK_MS)
+    }
+
+    /** Ends the hold, its listeners with it. */
+    private release(): void {
+        const hold = this.hold
+        if (!hold) return
+        this.hold = null
+        hold.doc.removeEventListener('focusin', hold.onFocus, true)
+        hold.doc.removeEventListener('focusout', hold.onFocus, true)
+        hold.doc.removeEventListener('keydown', hold.onInput, true)
+        hold.doc.removeEventListener('pointerdown', hold.onInput, true)
+    }
+
+    /** Runs `run` in `ms`: the timer given, else one of the page's window (popouts too). */
+    private later(doc: Document, run: () => void, ms: number): void {
+        if (this.wait) this.wait(run, ms)
+        else doc.defaultView?.setTimeout(run, ms)
     }
 
     /** Ends the request (`only` that one when given) and removes its listener. */
@@ -159,11 +325,29 @@ export class KeepFocus {
 }
 
 /** Whether a drawn block is the one a request waits for: same note, line, pane or embed, text. */
-const samePlace = (place: BlockPlace, request: FocusRequest): boolean =>
+const samePlace = (place: BlockPlace, request: Pick<FocusRequest, 'place' | 'expected'>): boolean =>
     place.sourcePath === request.place.sourcePath &&
     place.line === request.place.line &&
     place.holder === request.place.holder &&
-    place.source === request.expected
+    sameText(place.source, request.expected)
+
+/** A block's text compared: line by line, without the spaces around each line (indentation, CR). */
+const textKey = (text: string): string =>
+    text
+        .split('\n')
+        .map((line) => line.trim())
+        .join('\n')
+
+const sameText = (a: string, b: string): boolean => textKey(a) === textKey(b)
+
+/**
+ * Whether the focus left the new block for nowhere the user chose: lost (the page body, a removed
+ * element), or on an element around the block (the editor an embed is in).
+ */
+function focusTaken(doc: Document, active: Element | null, held: Element): boolean {
+    if (!active || active === doc.body || active === doc.documentElement) return true
+    return !active.isConnected || active.contains(held)
+}
 
 /**
  * Whether the focus is nowhere the user chose: on the page body, gone with a removed element, or

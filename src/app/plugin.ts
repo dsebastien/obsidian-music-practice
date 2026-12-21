@@ -61,6 +61,7 @@ import {
 import type { TimerState } from './domain/timer'
 import { NotationBlocks, processorExists } from './services/notation.service'
 import { DiagramImages } from './services/diagram-images.service'
+import { editorSection } from './services/editor-section'
 import { PlayAlongBlocks } from './services/playalong.service'
 import type { PlayAlongDeps } from './services/playalong.service'
 import { mountPlayAlong, showPlayAlongMessage } from './ui/playalong-view'
@@ -702,6 +703,8 @@ export class MusicPracticePlugin extends Plugin {
                 convert: (request) => void this.textTabs.convertBlock(request),
                 keepView: (request, staves) => void this.textTabs.keepView(request, staves),
                 keepLoop: (request, value) => void this.textTabs.keepLoop(request, value),
+                checkKeepLoop: (request) => this.textTabs.checkKeepLoop(request),
+                editorSection: (el, sourcePath) => editorSection(this.app, el, sourcePath),
                 volume: () => volumeOf(this.settings.playback),
                 effects: () => playEffects(this.settings.playback),
                 tempoUnit: () => this.settings.playback.tempoUnit,

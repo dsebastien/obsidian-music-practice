@@ -534,6 +534,75 @@ describe('Keep writes the loop: line into the block (music-notation 0.31.0)', ()
         expect(said).toEqual(["Couldn't keep the loop: the note isn't in the vault anymore."])
     })
 
+    describe('The check before the click reaches the chip: is the block there to write in?', () => {
+        it('in editing view: yes when the editor of its pane has it', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('source', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 0.6'))).toBe(true)
+            // In a callout, the section from the editor picks it among blocks with its text.
+            expect(
+                converter.checkKeepLoop({
+                    ...request(el, 'score', 'loop: 1 // slow\n:4 C4'),
+                    section: () => ({ lineStart: 4, lineEnd: 7 })
+                })
+            ).toBe(true)
+            expect(said).toEqual([])
+        })
+
+        it("in editing view: no, and a notice says so, when the editor hasn't it", () => {
+            const el = {}
+            const own = paneOf('source', [el])
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(own).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 9.9'))).toBe(false)
+            expect(own.changes).toEqual([])
+            expect(said).toEqual([
+                "Couldn't find this block in the note: it may have changed. Try again."
+            ])
+        })
+
+        it('in reading view: the text Obsidian drew its section from', () => {
+            const el = {}
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf(paneOf('preview', [el])).app,
+                () => {},
+                (message) => said.push(message)
+            )
+            const drawnFrom = (text: string) => ({
+                ...request(el, 'tab', ':4 0.6'),
+                section: () => ({ lineStart: 1, lineEnd: 3, text })
+            })
+            expect(converter.checkKeepLoop(drawnFrom(NOTE.join('\n')))).toBe(true)
+            expect(converter.checkKeepLoop(drawnFrom('# Song\n```tab\n:4 9.9\n```'))).toBe(false)
+            // No section text to read: the write finds out.
+            expect(converter.checkKeepLoop(request(el, 'tab', ':4 9.9'))).toBe(true)
+            expect(said).toHaveLength(1)
+        })
+
+        it("no, and a notice says so, when the note isn't in the vault", () => {
+            const said: string[] = []
+            const converter = new TextTabConverter(
+                appOf().app,
+                () => {},
+                (message) => said.push(message)
+            )
+            expect(
+                converter.checkKeepLoop({ ...request({}, 'tab', ':4 0.6'), sourcePath: 'Gone.md' })
+            ).toBe(false)
+            expect(said).toEqual(["Couldn't keep the loop: the note isn't in the vault anymore."])
+        })
+    })
+
     describe('Undo finds the kept block at its place, checked against its text', () => {
         /** A note with two copies of a riff, the first one with its loop already kept. */
         const TWIN = ['# Song', '```tab', 'loop: 5-8', ':4 0.6', '```', '```tab', ':4 0.6', '```']

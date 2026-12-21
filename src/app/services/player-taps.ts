@@ -68,3 +68,40 @@ export function keepReadingViewOnTaps(block: HTMLElement, listen: ListenTo): voi
         if (isPlayerControlTap(event, block)) event.preventDefault()
     })
 }
+
+/** Whether a `click` is on a button of `block` (its target, or an element inside it). */
+export function isBlockButtonClick(event: MouseEvent, block: HTMLElement): boolean {
+    const target = event.target
+    if (!isElement(target)) return false
+    const button = target.closest('button')
+    return button !== null && block.contains(button)
+}
+
+/**
+ * Clicks on the buttons of a tab or score block never turn a callout around it into its text in
+ * live preview. There, Obsidian selects a callout's lines (so it shows as text) on a click inside
+ * it, unless the focus is in it or the click's default action was cancelled. The library clicks
+ * its own Loop button when it draws a `loop:` line, with the focus elsewhere, and Keep draws the
+ * block again, the focus going with the old one: so each click on a button of the block cancels
+ * its default action (a button of type `button` has none). A block's own listener, on the way in
+ * (capture): Keep draws a new block within the click, and the old block's listeners go with it
+ * before the click comes back out to Obsidian's, around the block.
+ */
+export function keepSourceHiddenOnClicks(
+    block: HTMLElement,
+    listen: (
+        el: HTMLElement,
+        type: 'click',
+        listener: (event: MouseEvent) => void,
+        options: { capture: true }
+    ) => void
+): void {
+    listen(
+        block,
+        'click',
+        (event) => {
+            if (isBlockButtonClick(event, block)) event.preventDefault()
+        },
+        { capture: true }
+    )
+}

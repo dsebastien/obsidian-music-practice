@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test'
-import { PLAYER_CONTROLS, isPlayerControlTap, keepReadingViewOnTaps } from './player-taps'
+import {
+    PLAYER_CONTROLS,
+    isBlockButtonClick,
+    isPlayerControlTap,
+    keepReadingViewOnTaps,
+    keepSourceHiddenOnClicks
+} from './player-taps'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -131,5 +137,48 @@ describe('keepReadingViewOnTaps', () => {
         const click = pointerUp('mouse', control.target)
         listeners[1]!(fake(click))
         expect(click.prevented).toBe(false)
+    })
+})
+
+describe('Clicks on the buttons of a tab block keep live preview on the music', () => {
+    /** A click on `target`, and whether its default action was cancelled. */
+    function click(target: unknown) {
+        const event = { target, prevented: false, preventDefault: () => (event.prevented = true) }
+        return event
+    }
+
+    /** A block holding `button`, and a target inside that button (its icon). */
+    function setup(inBlock = true) {
+        const button = fake<Element>({ nodeType: 1 })
+        const icon = fake<Element>({
+            nodeType: 1,
+            closest: (selector: string) => (selector === 'button' ? button : null)
+        })
+        const block = fake<HTMLElement>({
+            contains: (node: Node) => inBlock && node === fake<Node>(button)
+        })
+        return { icon, block }
+    }
+
+    it('cancels the default action of a click on a button of the block, by the user or by code', () => {
+        const { icon, block } = setup()
+        expect(isBlockButtonClick(fake(click(icon)), block)).toBe(true)
+        const listeners: { type: string; run: (event: MouseEvent) => void; capture: boolean }[] = []
+        keepSourceHiddenOnClicks(block, (_el, type, run, options) =>
+            listeners.push({ type, run, capture: options.capture })
+        )
+        const event = click(icon)
+        for (const { run } of listeners) run(fake(event))
+        // On the way in: Keep draws a new block within the click, and the old one's listeners go.
+        expect(listeners.map((l) => [l.type, l.capture])).toEqual([['click', true]])
+        expect(event.prevented).toBe(true)
+    })
+
+    it('leaves a click outside its buttons alone (the music, the text)', () => {
+        const { block } = setup()
+        const text = fake<Element>({ nodeType: 1, closest: () => null })
+        expect(isBlockButtonClick(fake(click(text)), block)).toBe(false)
+        expect(isBlockButtonClick(fake(click(null)), block)).toBe(false)
+        expect(isBlockButtonClick(fake(click(setup(false).icon)), setup(false).block)).toBe(false)
     })
 })

@@ -60,6 +60,7 @@
         "rules:baseline": "bun scripts/rules-baseline.ts --write"
     },
     "devDependencies": {
+        "@codemirror/view": "6.38.6",
         "@commitlint/cli": "20.5.3",
         "@commitlint/config-conventional": "20.5.3",
         "@eslint/js": "10.0.1",
