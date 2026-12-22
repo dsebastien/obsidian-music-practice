@@ -5,6 +5,47 @@
  */
 import { mock } from 'bun:test'
 
+// The blocks left in callouts wait on the window (`block-holder.ts`).
+;(globalThis as { window?: unknown }).window ??= globalThis
+
+/** As Obsidian's component: loads and unloads its children with it, each once. */
+class FakeComponent {
+    registered: (() => unknown)[] = []
+    register(cleanup: () => unknown) {
+        this.registered.push(cleanup)
+    }
+    onload() {}
+    onunload() {}
+    loaded = false
+    children: { load: () => void; unload: () => void }[] = []
+    load() {
+        if (this.loaded) return
+        this.loaded = true
+        this.onload()
+        for (const child of [...this.children]) child.load()
+    }
+    unload() {
+        if (!this.loaded) return
+        this.loaded = false
+        while (this.children.length) this.children.pop()!.unload()
+        while (this.registered.length) this.registered.pop()!()
+        this.onunload()
+    }
+    addChild<T extends { load: () => void; unload: () => void }>(child: T): T {
+        this.children.push(child)
+        if (this.loaded) child.load()
+        return child
+    }
+    removeChild<T extends { load: () => void; unload: () => void }>(child: T): T {
+        const at = this.children.indexOf(child)
+        if (at >= 0) {
+            this.children.splice(at, 1)
+            child.unload()
+        }
+        return child
+    }
+}
+
 // Mock the obsidian module (fire-and-forget, no need to await)
 void mock.module('obsidian', () => ({
     Notice: class Notice {
@@ -21,14 +62,12 @@ void mock.module('obsidian', () => ({
     // renders with MarkdownRenderer.
     MarkdownRenderer: { render: async () => {} },
     // Notation blocks (plugin.ts → notation.service.ts) wrap renders in a render child.
-    MarkdownRenderChild: class MarkdownRenderChild {
+    Component: FakeComponent,
+    MarkdownRenderChild: class MarkdownRenderChild extends FakeComponent {
         containerEl: HTMLElement
-        registered: (() => unknown)[] = []
         constructor(containerEl: HTMLElement) {
+            super()
             this.containerEl = containerEl
-        }
-        register(cleanup: () => unknown) {
-            this.registered.push(cleanup)
         }
         /** The DOM listeners it registered (#175), recorded: the fakes of specs have no DOM. */
         domEvents: {
@@ -44,15 +83,6 @@ void mock.module('obsidian', () => ({
             options?: unknown
         ) {
             this.domEvents.push({ el, type, callback, options })
-        }
-        onload() {}
-        onunload() {}
-        load() {
-            this.onload()
-        }
-        unload() {
-            this.onunload()
-            for (const cleanup of this.registered) cleanup()
         }
     },
     // Identify this chord asks which reading with a suggest modal.

@@ -22,7 +22,10 @@ import type { AlphaTabRuntime, AlphaTabWindow } from './alphatab.service'
 import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
+import { addBlock, drawLeftBlocks, leaveBlocks, noteAt } from './block-holder'
+import type { DrawBlock, NoteFiles } from './block-holder'
 import { dropTab } from './tab-drop'
+import { TabLinks } from './tab-links'
 import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
 import { onNextStyleChange } from './theme-watch'
 import { KeepFocus, blockHolder } from './keep-focus'
@@ -305,6 +308,8 @@ const isKeepLoop = (target: EventTarget | null): boolean =>
  */
 class TabChild extends MarkdownRenderChild {
     private result: TabResult | null = null
+    /** What `result` was given of the plugin, taken back when it is dropped (#165). */
+    private links = new TabLinks()
     /** Whether `result` is drawn (its alphaTab worker has loaded). */
     private drawn = false
     /** The colors `result` is drawn with (`keyOfApi`), to draw it again when the theme changes. */
@@ -402,24 +407,37 @@ class TabChild extends MarkdownRenderChild {
                 loading.remove()
                 const keep = this.keepView
                 const keepLoop = this.keepLoop
+                const { host, links } = this
+                const { volume, effects, saveTempoUnit } = host
+                const assets = host.runtime.assets(win)
+                const { instruments } = assets
                 this.result = renderTab(this.language, this.source, this.containerEl, {
                     alphaTab,
                     // The bar's buttons and the messages in Obsidian's language (#112).
                     language: libraryLanguage(),
                     // Note names on the notes follow the Note names setting (music-notation #112).
                     ...(this.host.naming ? { naming: this.host.naming() } : {}),
-                    assets: this.host.runtime.assets(win),
+                    assets:
+                        typeof instruments === 'function'
+                            ? {
+                                  ...assets,
+                                  instruments: links.give(instruments, Promise.resolve(null))
+                              }
+                            : assets,
                     ...(this.host.engine ? { engine: this.host.engine() } : {}),
                     ...(this.host.hand ? { hand: this.host.hand() } : {}),
-                    resolveFile: (link) => this.host.resolveFile(link, this.sourcePath),
-                    ...(this.host.volume ? { volume: this.host.volume } : {}),
-                    ...(this.host.effects ? { effects: this.host.effects } : {}),
+                    resolveFile: links.give(
+                        (link: string) => host.resolveFile(link, this.sourcePath),
+                        Promise.resolve(null)
+                    ),
+                    ...(volume ? { volume: links.give(volume, 0) } : {}),
+                    ...(effects ? { effects: links.give(effects, {}) } : {}),
                     ...(this.host.tempoUnit ? { tempoUnit: this.host.tempoUnit() } : {}),
-                    ...(this.host.saveTempoUnit ? { onTempoUnit: this.host.saveTempoUnit } : {}),
+                    ...(saveTempoUnit ? { onTempoUnit: links.give(saveTempoUnit, undefined) } : {}),
                     // Text tabs show tablature unless a staves: line says otherwise (#84).
                     ...(this.textTab ? { defaultStaves: 'tab' as const } : {}),
-                    ...(keep ? { onKeepView: (staves: Staves) => keep(staves) } : {}),
-                    ...(keepLoop ? { onKeepLoop: (value: string) => keepLoop(value) } : {})
+                    ...(keep ? { onKeepView: links.give(keep, undefined) } : {}),
+                    ...(keepLoop ? { onKeepLoop: links.give(keepLoop, false) } : {})
                 })
                 const result = this.result
                 void result.ready.then(({ ok, line }) => {
@@ -474,10 +492,19 @@ class TabChild extends MarkdownRenderChild {
 
     /** Frees the drawing, without stopping a worker that still loads alphaTab (#165). */
     private dropResult(): void {
-        if (this.result) dropTab(this.result, this.drawn)
+        const { result, links, drawn } = this
+        this.links = new TabLinks()
         this.result = null
         this.drawn = false
         this.colors = null
+        try {
+            if (!result) return
+            // The controls the plugin put in its bar lead back to the plugin too.
+            for (const own of result.el.querySelectorAll?.('[class^="mp-"]') ?? []) own.remove()
+            dropTab(result, drawn)
+        } finally {
+            links.cut()
+        }
     }
 
     /** The document the block is in (a popout's, for a note in a popout window). */
@@ -498,6 +525,8 @@ export type NotationHost = Pick<Plugin, 'registerMarkdownCodeBlockProcessor'> & 
     app: {
         /** `containerEl`: in the main window (`recolorTabs`); absent in some tests. */
         workspace: Pick<Workspace, 'getLeavesOfType'> & Partial<Pick<Workspace, 'containerEl'>>
+        /** Finds a block's note, whose path a rename changes; absent in some tests. */
+        vault?: NoteFiles
     }
 }
 
@@ -603,7 +632,7 @@ export function processorExists(language: string): boolean | null {
  * (Obsidian can't unregister a processor), which frees it for another plugin.
  */
 export class NotationBlocks {
-    private readonly registered = new Set<BlockLanguage>()
+    private readonly registered = new Map<BlockLanguage, DrawBlock>()
     private readonly taken = new Set<BlockLanguage>()
     private readonly live = new Set<NotationChild>()
     private readonly liveTabs = new Set<TabChild>()
@@ -655,7 +684,7 @@ export class NotationBlocks {
                 continue
             }
             try {
-                this.plugin.registerMarkdownCodeBlockProcessor(language, (source, el, ctx) => {
+                const process: DrawBlock = (source, el, ctx) => {
                     if (!this.toggles()[language]) {
                         asCode(el, language, source)
                         return
@@ -695,14 +724,17 @@ export class NotationBlocks {
                             })
                         )
                     }
-                    ctx.addChild(child)
-                })
-                this.registered.add(language)
+                    addBlock(ctx, child, language, source, this.plugin.app.vault)
+                }
+                this.plugin.registerMarkdownCodeBlockProcessor(language, process)
+                this.registered.set(language, process)
             } catch {
                 // Registry unreadable and another plugin was first: never try this one again.
                 this.taken.add(language)
             }
         }
+        // The blocks that Obsidian does not draw again itself (#165).
+        drawLeftBlocks((language) => this.registered.get(language as BlockLanguage))
     }
 
     /**
@@ -731,20 +763,24 @@ export class NotationBlocks {
             return
         }
         try {
-            this.plugin.registerMarkdownCodeBlockProcessor(language, (source, el, ctx) => {
+            const process: DrawBlock = (source, el, ctx) => {
                 if (!this.toggles()[language]) {
                     asCode(el, language, source)
                     return
                 }
+                // Its path is read when asked: a rename changes it, and the block stays drawn.
+                const note = noteAt(ctx.sourcePath, this.plugin.app.vault)
                 // Where the block is in its note: Obsidian's section, else the editor's (a block
                 // in a callout in live preview has no section).
                 const section = () =>
-                    ctx.getSectionInfo(el) ?? tabs.editorSection?.(el, ctx.sourcePath) ?? null
+                    ctx.getSectionInfo(el) ?? tabs.editorSection?.(el, note.path) ?? null
                 const request: ConvertRequest = {
                     el,
                     language,
                     source,
-                    sourcePath: ctx.sourcePath,
+                    get sourcePath() {
+                        return note.path
+                    },
                     section
                 }
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
@@ -756,7 +792,7 @@ export class NotationBlocks {
                     const at = section()
                     return at
                         ? {
-                              sourcePath: ctx.sourcePath,
+                              sourcePath: note.path,
                               line: at.lineStart,
                               source,
                               holder: blockHolder(el)
@@ -849,9 +885,10 @@ export class NotationBlocks {
                         { capture: true }
                     )
                 }
-                ctx.addChild(child)
-            })
-            this.registered.add(language)
+                addBlock(ctx, child, language, source, this.plugin.app.vault)
+            }
+            this.plugin.registerMarkdownCodeBlockProcessor(language, process)
+            this.registered.set(language, process)
         } catch {
             this.taken.add(language)
         }
@@ -929,12 +966,12 @@ export class NotationBlocks {
 
     /**
      * The plugin unloads: stop and free every drawing still on screen (Obsidian keeps blocks
-     * rendered by a disabled plugin, with their players and loops).
+     * rendered by a disabled plugin, with their players and loops), and take it out of what
+     * Obsidian keeps: a block left there kept this whole plugin in memory (#165).
      */
     unload(): void {
         this.stopThemeWatch()
-        for (const child of this.liveTabs) child.free()
-        for (const child of this.live) child.free()
+        leaveBlocks([...this.liveTabs, ...this.live])
         this.liveTabs.clear()
         this.live.clear()
         this.keepFocus.clear()

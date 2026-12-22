@@ -59,12 +59,14 @@ import {
     timerRunningMessage
 } from './domain/timer'
 import type { TimerState } from './domain/timer'
-import { NotationBlocks, processorExists } from './services/notation.service'
+import { BLOCK_LANGUAGES, NotationBlocks, processorExists } from './services/notation.service'
+import { noteCodeBlocks } from './services/block-holder'
 import { DiagramImages } from './services/diagram-images.service'
 import { editorSection } from './services/editor-section'
 import { PlayAlongBlocks } from './services/playalong.service'
 import type { PlayAlongDeps } from './services/playalong.service'
 import { mountPlayAlong, showPlayAlongMessage } from './ui/playalong-view'
+import { leaveFullScreen } from './ui/full-screen'
 import { askSectionName } from './ui/section-name-modal'
 import { PLAYALONG_LANGUAGE } from './domain/playalong'
 import type { BlockLanguage } from './services/notation.service'
@@ -744,6 +746,20 @@ export class MusicPracticePlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.notation.sync())
         this.playAlong = new PlayAlongBlocks(this, this.playAlongDeps())
         this.app.workspace.onLayoutReady(() => this.playAlong.sync())
+        // At Obsidian's start: the blocks it draws until then, as code (#165).
+        if (!this.app.workspace.layoutReady) {
+            let waiting = true
+            this.app.workspace.onLayoutReady(() => void (waiting = false))
+            this.registerMarkdownPostProcessor((el, ctx) => {
+                if (waiting)
+                    noteCodeBlocks(
+                        el,
+                        ctx,
+                        [...BLOCK_LANGUAGES, PLAYALONG_LANGUAGE],
+                        this.app.vault
+                    )
+            })
+        }
         // A note closed: its players go (Obsidian may keep a closed note's blocks loaded).
         this.registerEvent(this.app.workspace.on('layout-change', () => this.playAlong.prune()))
         // Another theme (or a CSS snippet): tabs drawn in the old colors take the new ones (#165).
@@ -944,6 +960,8 @@ export class MusicPracticePlugin extends Plugin {
         })
         setIcon(button, 'download')
         this.addSaveBpm(bar, result, sourcePath)
+        // The browser's full screen hides what Obsidian opens in the page's body, and Escape on a
+        // menu ends the library's covering mode too: Export and Save BPM leave both first (#165).
         button.addEventListener('click', (event) => {
             const menu = new Menu()
             menu.addItem((item) =>
@@ -970,7 +988,20 @@ export class MusicPracticePlugin extends Plugin {
                         }
                     })
             )
-            menu.showAtMouseEvent(event)
+            leaveFullScreen(result.el, (left) => {
+                if (!left) {
+                    menu.showAtMouseEvent(event)
+                    return
+                }
+                // The block is back in the note: at its button, wherever that is now.
+                button.focus()
+                // The score takes the note's width back first, which moves the button (measured:
+                // done within 40 ms).
+                button.win.setTimeout(() => {
+                    const { left: x, bottom: y } = button.getBoundingClientRect()
+                    menu.showAtPosition({ x, y }, button.ownerDocument)
+                }, 100)
+            })
         })
     }
 
@@ -991,9 +1022,14 @@ export class MusicPracticePlugin extends Plugin {
             }
         })
         setIcon(button, 'gauge')
-        button.addEventListener('click', () =>
-            this.openSaveBpm(sourcePath, playedBpm(api.score?.tempo, tabSpeed(result)))
-        )
+        button.addEventListener('click', () => {
+            const played = playedBpm(api.score?.tempo, tabSpeed(result))
+            leaveFullScreen(result.el, (left) => {
+                // The dialog gives the focus back to what had it.
+                if (left) button.focus()
+                this.openSaveBpm(sourcePath, played)
+            })
+        })
     }
 
     /**

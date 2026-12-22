@@ -64,7 +64,7 @@ async function setup(hand?: () => Hand) {
         processors.get(language)!(source, el, {
             sourcePath: 'Song.md',
             getSectionInfo: () => ({ lineStart: 2, lineEnd: 5, text: '' }),
-            addChild: (child: MarkdownRenderChild) => child.onload()
+            addChild: (child: MarkdownRenderChild) => child.load()
         })
         await flush()
         return given[given.length - 1]

@@ -12,6 +12,9 @@ import type { CountInRequest } from './metronome.service'
 
 const fake = <T>(value: unknown): T => value as T
 
+/** The block in what the plugin gives Obsidian (a plain holder, see `block-holder.ts`). */
+const blockIn = <T>(holder: T): T => (holder as { children?: T[] }).children?.[0] ?? holder
+
 class FakeMedia implements PlayerMedia {
     currentTime = 0
     duration = 180
@@ -56,6 +59,8 @@ function harness(overrides: Partial<PlayAlongDeps> = {}) {
     let writeOk = true
     const blockBody = { text: '' }
     const hosts = new Map<HTMLElement, string>()
+    /** The vault's notes by path; a rename changes the path of the file itself. */
+    const files = new Map<string, { path: string }>()
     /** The next mounted views drawn hidden (a live preview copy behind reading view). */
     let hidden = 0
     const timers = new Map<number, { at: number; fn: () => void }>()
@@ -138,24 +143,37 @@ function harness(overrides: Partial<PlayAlongDeps> = {}) {
             registerMarkdownCodeBlockProcessor: (language: string, processor: Processor) => {
                 processors.set(language, processor)
                 return fake({})
-            }
+            },
+            app: { vault: { getFileByPath: (path) => fake(files.get(path) ?? null) } }
         },
         deps
     )
     /** Draws a block as Obsidian does; returns its element and its render child. */
-    const draw = (source: string, sourcePath = 'Songs/Wonderwall.md') => {
-        const el = fake<HTMLElement & { isConnected: boolean }>({ isConnected: true })
+    const draw = (source: string, sourcePath = 'Songs/Wonderwall.md', inCallout = false) => {
+        const el = fake<HTMLElement & { isConnected: boolean }>({
+            isConnected: true,
+            empty: () => {},
+            closest: () => (inCallout ? {} : null)
+        })
         const children: { unload: () => void }[] = []
+        let holder: { children?: unknown[] } = {}
         const ctx = fake<MarkdownPostProcessorContext>({
             sourcePath,
             addChild: (child: { load: () => void; unload: () => void }) => {
-                children.push(child)
+                children.push(blockIn(child))
+                holder = child as typeof holder
                 child.load()
             },
             getSectionInfo: () => ({ lineStart: 3, lineEnd: 7, text: '' })
         })
         processors.get('playalong')!(source, el, ctx)
-        return { el, child: children[0] ?? null, view: views.at(-1) ?? null }
+        return {
+            el,
+            child: children[0] ?? null,
+            view: views.at(-1) ?? null,
+            /** How many blocks what Obsidian got holds: none once the block has left it. */
+            heldByObsidian: () => holder.children?.length ?? 0
+        }
     }
     const flush = async () => {
         for (let i = 0; i < 8; i++) await Promise.resolve()
@@ -179,6 +197,7 @@ function harness(overrides: Partial<PlayAlongDeps> = {}) {
         advance,
         timers,
         hosts,
+        files,
         hideNext: (n: number) => (hidden = n),
         setNames: (list: (string | null)[]) => (names = list),
         setWriteOk: (ok: boolean) => (writeOk = ok)
@@ -373,6 +392,47 @@ describe('PlayAlongBlocks: lifecycle', () => {
         expect(view.destroyed).toBe(true)
         expect(other.destroyed).toBe(false)
     })
+    it('takes a freed player out of what Obsidian keeps, at a closed note and a closed popout', () => {
+        // Obsidian may keep the closed note's component: a player left there kept the plugin (#165).
+        const h = harness()
+        h.blocks.sync()
+        const inNote = h.draw(SOURCE)
+        const inPopout = h.draw(SOURCE)
+        const popout = fake<Window>({})
+        ;(inPopout.view as { window: Window | null }).window = popout
+        expect([inNote.heldByObsidian(), inPopout.heldByObsidian()]).toEqual([1, 1])
+        h.blocks.windowClosed(popout)
+        expect([inNote.heldByObsidian(), inPopout.heldByObsidian()]).toEqual([1, 0])
+        inNote.el.isConnected = false
+        h.setOpen(['Songs/Other.md'])
+        h.blocks.prune()
+        expect(inNote.heldByObsidian()).toBe(0)
+    })
+    it('draws a player of a callout in live preview again when the plugin is back on (#165)', () => {
+        const h = harness()
+        h.blocks.sync()
+        const note = { path: 'Songs/Wonderwall.md' }
+        h.files.set(note.path, note)
+        const { el, view, heldByObsidian } = h.draw(SOURCE, note.path, true)
+        h.blocks.unload()
+        expect([view!.destroyed, heldByObsidian()]).toEqual([true, 0])
+        // Renamed while the plugin is off: its recording is looked up from the new path.
+        note.path = 'Songs/Renamed.md'
+        const from: string[] = []
+        const back = harness({
+            resolve: (link, sourcePath) => {
+                from.push(sourcePath)
+                return { path: `Media/${link}`, url: `app://x/${link}` }
+            }
+        })
+        back.blocks.sync()
+        expect(back.views).toHaveLength(1)
+        expect(back.views[0]!.request.el).toBe(el)
+        expect(from).toEqual(['Songs/Renamed.md'])
+        expect(heldByObsidian()).toBe(1)
+        back.blocks.unload()
+        Reflect.deleteProperty(window, Symbol.for('music-practice.left-blocks'))
+    })
     it('frees every player and forgets the states when the plugin unloads', () => {
         const h = harness()
         h.blocks.sync()
@@ -381,6 +441,8 @@ describe('PlayAlongBlocks: lifecycle', () => {
         const second = h.draw('file: [[other.mp3]]').view!
         h.blocks.unload()
         expect(first.view!.destroyed).toBe(true)
+        // Unloaded, not only stopped: nothing Obsidian keeps holds the plugin (#165).
+        expect(fake<{ loaded: boolean }>(first.child).loaded).toBe(false)
         expect(second.destroyed).toBe(true)
         expect(h.blocks.liveCount()).toBe(0)
         first.child!.unload()
