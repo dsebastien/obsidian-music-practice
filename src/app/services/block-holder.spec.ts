@@ -32,6 +32,19 @@ function embed() {
     }
 }
 
+/** What `run` reports as uncaught (`window.reportError`). */
+function reportedBy(run: () => void): unknown[] {
+    const reported: unknown[] = []
+    const was = Object.getOwnPropertyDescriptor(window, 'reportError')!
+    window.reportError = (error: unknown) => void reported.push(error)
+    try {
+        run()
+    } finally {
+        Object.defineProperty(window, 'reportError', was)
+    }
+    return reported
+}
+
 class Block extends MarkdownRenderChild {
     freed = 0
     override onunload(): void {
@@ -86,17 +99,25 @@ describe('leaveBlocks with a block that throws (#165)', () => {
         }
         const problem = new Error('no')
         const blocks = [make('first'), make('second', problem), make('third')]
-        const reported: unknown[] = []
-        const was = Object.getOwnPropertyDescriptor(window, 'reportError')!
-        window.reportError = (error: unknown) => void reported.push(error)
-        try {
-            leaveBlocks(blocks)
-        } finally {
-            Object.defineProperty(window, 'reportError', was)
-        }
+        const reported = reportedBy(() => leaveBlocks(blocks))
         expect(order).toEqual(['first', 'second', 'third'])
         expect(held().map((h) => h.blocks)).toEqual([0, 0, 0])
         expect(reported).toEqual([problem])
+    })
+
+    it('reports the errors of several blocks together, none left out', () => {
+        const problems = [new Error('one'), new Error('two')]
+        const blocks = problems.map((problem) => {
+            const block = new MarkdownRenderChild(fake<HTMLElement>({}))
+            block.onunload = () => {
+                throw problem
+            }
+            block.load()
+            return block
+        })
+        const reported = reportedBy(() => leaveBlocks(blocks))
+        expect(reported).toHaveLength(1)
+        expect((reported[0] as AggregateError).errors).toEqual(problems)
     })
 })
 
@@ -289,6 +310,26 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         expect(drawn).toEqual([])
     })
 
+    it('gives each hidden block its own wait, and ends them all with the plugin', () => {
+        const { ctx, held } = embed()
+        const els = [0, 1, 2].map(() => elIn('cm-callout'))
+        const blocks = els.map((el) => new Block(el))
+        for (const [i, block] of blocks.entries()) addBlock(ctx, block, 'tab', `:4 ${i}.6`)
+        leaveBlocks(blocks)
+        for (const el of els) el.offsetWidth = 0
+        const drawn = back(['tab'])
+        expect(observers).toHaveLength(3)
+        // The last one shows first: it doesn't wait for the others.
+        els[2]!.offsetWidth = 600
+        show()
+        expect(drawn).toEqual([['tab', ':4 2.6', 'Song.md']])
+        leaveBlocks([])
+        expect(observers).toEqual([])
+        expect(held().map((h) => h.blocks)).toEqual([0, 0, 1])
+        for (const el of els) el.offsetWidth = 600
+        expect(back(['tab'])).toHaveLength(2)
+    })
+
     it('ends the wait of a hidden block when Obsidian drops it', () => {
         const { ctx, kept } = embed()
         const el = elIn('cm-callout')
@@ -300,6 +341,49 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         kept.unload()
         expect(observers).toEqual([])
         expect(back(['tab'])).toEqual([])
+    })
+
+    it('draws the others when a block throws, reports it, and does not try that one again', () => {
+        const { ctx } = embed()
+        const blocks = [0, 1, 2].map(() => new Block(elIn('cm-callout')))
+        for (const [i, block] of blocks.entries()) addBlock(ctx, block, 'tab', `:4 ${i}.6`)
+        leaveBlocks(blocks)
+        const tried: string[] = []
+        const problem = new Error('no')
+        const turnOn = () =>
+            drawLeftBlocks(() => (source) => {
+                tried.push(source)
+                if (source === ':4 0.6') throw problem
+            })
+        // Nothing comes out: it would stop the plugin's onload.
+        expect(reportedBy(turnOn)).toEqual([problem])
+        expect(tried).toEqual([':4 0.6', ':4 1.6', ':4 2.6'])
+        // A later sync (a setting changed), or an off and on.
+        expect(reportedBy(turnOn)).toEqual([])
+        expect(tried).toHaveLength(3)
+    })
+
+    it('does not try a hidden block again when it throws once it shows', () => {
+        const { ctx } = embed()
+        const el = elIn('cm-callout')
+        const block = new Block(el)
+        addBlock(ctx, block, 'tab', ':4 0.6')
+        leaveBlocks([block])
+        el.offsetWidth = 0
+        const problem = new Error('no')
+        let tried = 0
+        const turnOn = () =>
+            drawLeftBlocks(() => () => {
+                tried++
+                throw problem
+            })
+        turnOn()
+        el.offsetWidth = 600
+        // Out of the observer's own call: the browser reports it, and nothing else runs in it.
+        expect(show).toThrow(problem)
+        expect(reportedBy(turnOn)).toEqual([])
+        expect(tried).toBe(1)
+        expect(observers).toEqual([])
     })
 
     /** A block that Obsidian drew as code: its `pre` in a callout or not, and what replaces it. */
@@ -319,6 +403,44 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
     /** What a post-processor gets: a part of the note that holds these blocks. */
     const part = (...codes: { code: unknown }[]) =>
         fake<HTMLElement>({ querySelectorAll: () => codes.map(({ code }) => code) })
+    /** The blocks noted on the window; none stays there. */
+    const noted = () => {
+        const key = Symbol.for('music-practice.left-blocks')
+        const left = [...((Reflect.get(window, key) as Set<LeftNote> | undefined) ?? [])]
+        Reflect.deleteProperty(window, key)
+        return left
+    }
+    type LeftNote = { holder: unknown; language: string; source: string; note: { path: string } }
+
+    it("notes a code block with its text as written, its note's file and no hold on the page", () => {
+        const note = { path: 'Song.md' }
+        const files = fake<NoteFiles>({ getFileByPath: () => note })
+        // Blank first and last lines, and indentation: only the line end Obsidian adds goes, as it
+        // gives the text to a processor. Keep finds the block in the note by this text.
+        const { pre, code } = codeIn('cm-callout', 'tab', '\n  :4 0.6\n\n')
+        noteCodeBlocks(part({ code }), embed().ctx, ['tab'], files)
+        // Renamed before the languages are registered.
+        note.path = 'Songs/Renamed.md'
+        const [left, ...more] = noted()
+        expect(more).toEqual([])
+        expect(left).toMatchObject({
+            language: 'tab',
+            source: '\n  :4 0.6\n',
+            note: { path: 'Songs/Renamed.md' }
+        })
+        expect(left!.holder).toBeInstanceOf(WeakRef)
+        expect((left!.holder as WeakRef<MarkdownRenderChild>).deref()?.containerEl).toBe(pre)
+    })
+
+    it('leaves inline code alone, also with the class of a language (HTML in a note)', () => {
+        // Its parent is the paragraph: drawing there would take the text around it away.
+        const { code } = codeIn('cm-callout', 'tab', ':4 0.6')
+        const el = fake<HTMLElement>({
+            querySelectorAll: (selector: string) => (/\bpre\b/.test(selector) ? [] : [code])
+        })
+        noteCodeBlocks(el, embed().ctx, ['tab'])
+        expect(noted()).toEqual([])
+    })
 
     it("draws the code Obsidian showed in a callout before the plugin's languages", () => {
         // Obsidian starts with the note open: it draws it before the layout is ready.

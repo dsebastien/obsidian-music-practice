@@ -374,8 +374,8 @@ export class TextTabConverter {
      * (`withSetting`), through the editor of the pane it is in when that pane is in editing view
      * (one transaction: Ctrl+Z undoes it), else through its file, with Undo in the notice. Undo
      * finds the block at the line it opens on, with the text written: when the note changed so
-     * that it isn't there, it says so and changes nothing. A note not in the vault (renamed or
-     * deleted since the draw), or a block not found, is said in a notice.
+     * that it isn't there, it says so and changes nothing. A note not in the vault
+     * (deleted since the draw), or a block not found, is said in a notice.
      */
     async keepLoop(request: ConvertRequest, value: string): Promise<void> {
         const editor = ownEditorOf(this.app, request.sourcePath, request.el)

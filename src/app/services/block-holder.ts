@@ -12,6 +12,10 @@ export interface BlockSource {
 /** Where the note of a block is found. */
 export type NoteFiles = Pick<Vault, 'getFileByPath'>
 
+/** The note at `path`, whose path follows a rename; the path alone when the vault has none. */
+export const noteAt = (path: string, files?: NoteFiles): BlockSource['note'] =>
+    files?.getFileByPath(path) ?? { path }
+
 /** The holder each block was given to Obsidian in, and what the block is drawn from. */
 const held = new WeakMap<MarkdownRenderChild, { holder: MarkdownRenderChild } & BlockSource>()
 
@@ -60,7 +64,7 @@ export function addBlock(
     files?: NoteFiles
 ): void {
     const again = ctx instanceof LeftContext ? ctx.holder : null
-    const note = files?.getFileByPath(ctx.sourcePath) ?? { path: ctx.sourcePath }
+    const note = noteAt(ctx.sourcePath, files)
     const holder = again ?? new MarkdownRenderChild(block.containerEl)
     holder.addChild(block)
     held.set(block, { holder, language, source, note })
@@ -104,12 +108,13 @@ export function leaveBlocks(blocks: Iterable<MarkdownRenderChild>): void {
         const { holder, ...source } = what
         ;(store()[LEFT] ??= new Set()).add({ holder: new WeakRef(holder), ...source })
     }
+    report(errors, 'Blocks that did not unload')
+}
+
+/** The console gets the errors of several blocks once, as an error nobody caught. */
+function report(errors: unknown[], message: string): void {
     if (errors.length)
-        window.reportError(
-            errors.length === 1
-                ? errors[0]
-                : new AggregateError(errors, 'Blocks that did not unload')
-        )
+        window.reportError(errors.length === 1 ? errors[0] : new AggregateError(errors, message))
 }
 
 /**
@@ -134,7 +139,7 @@ export function noteCodeBlocks(
             holder: new WeakRef(holder),
             language,
             source: (code.textContent ?? '').replace(/\n$/, ''),
-            note: files?.getFileByPath(ctx.sourcePath) ?? { path: ctx.sourcePath }
+            note: noteAt(ctx.sourcePath, files)
         })
     }
 }
@@ -206,30 +211,43 @@ const watches = new Map<LeftBlock, ShownWatch>()
  * element and the holder Obsidian still has. It keeps such a drawing as long as the text stays the
  * same, whatever is registered since, and no public call redraws it (#165). A block whose language
  * this plugin does not have (turned off, or another caller's) waits, and so does a hidden one,
- * until it shows.
+ * until it shows. A block that throws stops neither the others nor the plugin's load, and the
+ * console gets the error once.
  */
 export function drawLeftBlocks(processorOf: ProcessorOf): void {
-    for (const left of [...(store()[LEFT] ?? [])]) drawLeft(left, processorOf)
+    const errors: unknown[] = []
+    for (const left of [...(store()[LEFT] ?? [])]) {
+        try {
+            drawLeft(left, processorOf)
+        } catch (error: unknown) {
+            errors.push(error)
+        }
+    }
+    report(errors, 'Blocks that did not draw')
 }
 
 function drawLeft(left: LeftBlock, processorOf: ProcessorOf): void {
     const holder = left.holder.deref()
-    if (holder && isLoaded(holder) && isKept(holder.containerEl)) {
-        const draw = processorOf(left.language)
-        if (!draw || watches.has(left)) return
-        const el = holder.containerEl
-        if (el.offsetWidth === 0) {
-            holder.addChild(new ShownWatch(holder, left, () => drawLeft(left, processorOf)))
-            return
-        }
-        // Shown as code (`noteCodeBlocks`): a block's own element takes its place, as Obsidian does.
-        if (el.tagName === 'PRE') {
-            holder.containerEl = createDiv({ cls: `block-language-${left.language}` })
-            el.replaceWith(holder.containerEl)
-        }
-        // Empty, unless the block threw when it was freed.
-        else el.empty()
-        void draw(left.source, holder.containerEl, new LeftContext(holder, left.note))
+    if (!holder || !isLoaded(holder) || !isKept(holder.containerEl)) {
+        store()[LEFT]?.delete(left)
+        return
     }
+    const draw = processorOf(left.language)
+    if (!draw || watches.has(left)) return
+    const el = holder.containerEl
+    if (el.offsetWidth === 0) {
+        holder.addChild(new ShownWatch(holder, left, () => drawLeft(left, processorOf)))
+        return
+    }
+    // Before the draw: a block that throws is tried once. Noted still, it would throw again at each
+    // sync, and one that threw late, already in its holder, would be drawn there a second time.
     store()[LEFT]?.delete(left)
+    // Shown as code (`noteCodeBlocks`): a block's own element takes its place, as Obsidian does.
+    if (el.tagName === 'PRE') {
+        holder.containerEl = createDiv({ cls: `block-language-${left.language}` })
+        el.replaceWith(holder.containerEl)
+    }
+    // Empty, unless the block threw when it was freed.
+    else el.empty()
+    void draw(left.source, holder.containerEl, new LeftContext(holder, left.note))
 }

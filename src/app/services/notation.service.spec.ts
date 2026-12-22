@@ -13,7 +13,9 @@ import type {
     RenderOptions,
     RenderResult
 } from '@dsebastien/music-notation'
-import type { MarkdownRenderChild } from 'obsidian'
+import { TFile } from 'obsidian'
+import type { App, MarkdownRenderChild } from 'obsidian'
+import { TextTabConverter } from './text-tab.service'
 import { textTabToAlphaTex } from '@dsebastien/music-notation'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
@@ -554,6 +556,136 @@ describe('NotationBlocks: tabs and scores', () => {
             cls: 'language-score',
             text: ':4 C4'
         })
+    })
+})
+
+describe('A tab block of a note renamed while the plugin stays on (#165)', () => {
+    type Processor = Parameters<NotationHost['registerMarkdownCodeBlockProcessor']>[1]
+    type Drawn = {
+        keepView: (staves: string) => void
+        keepLoop: (value: string) => boolean
+        textTab: { edit: () => void }
+        onDrawn: (result: unknown) => void
+        domEvents: { type: string; callback: (event: unknown) => void; options?: unknown }[]
+    }
+    const RIFF = ['e|--0--2--|', 'B|--1--3--|', 'G|--0--2--|'].join('\n')
+    const quoted = (body: string) =>
+        ['> [!note] Riff', '> ```tab', ...body.split('\n').map((l) => `> ${l}`), '> ```'].join('\n')
+
+    /** A tab in a callout of Song.md in live preview (no section from Obsidian), then renamed. */
+    async function renamed() {
+        const file = Object.assign(new TFile(), { path: 'Song.md' })
+        const vault = { text: quoted(RIFF), notices: [] as string[] }
+        const find = (path: string) => (path === file.path ? file : null)
+        const app = fake<App>({
+            workspace: { getLeavesOfType: () => [] },
+            vault: {
+                getFileByPath: find,
+                getAbstractFileByPath: find,
+                process: (_file: TFile, change: (data: string) => string) => {
+                    vault.text = change(vault.text)
+                    return Promise.resolve(vault.text)
+                }
+            }
+        })
+        const converter = new TextTabConverter(
+            app,
+            () => {},
+            (message) => void vault.notices.push(message)
+        )
+        const writes: Promise<void>[] = []
+        const processors = new Map<string, Processor>()
+        const blocks = new NotationBlocks(
+            {
+                registerMarkdownCodeBlockProcessor: (language: string, processor: Processor) => {
+                    processors.set(language, processor)
+                    return () => {}
+                },
+                app: { workspace: app.workspace, vault: app.vault }
+            },
+            allOn,
+            undefined,
+            () => false,
+            undefined,
+            undefined,
+            undefined,
+            {
+                runtime: {} as TabHost['runtime'],
+                resolveFile: () => Promise.resolve(null),
+                convert: (request) => void writes.push(converter.convertBlock(request)),
+                keepView: (request, staves) =>
+                    void writes.push(converter.keepView(request, staves)),
+                keepLoop: (request, value) => void writes.push(converter.keepLoop(request, value)),
+                checkKeepLoop: (request) => converter.checkKeepLoop(request),
+                // The editor's section, for the note its pane shows.
+                editorSection: (_el, sourcePath) =>
+                    sourcePath === file.path
+                        ? { lineStart: 0, lineEnd: vault.text.split('\n').length, text: vault.text }
+                        : null
+            }
+        )
+        blocks.sync()
+        const doc = {
+            activeElement: null,
+            addEventListener: () => {},
+            removeEventListener: () => {}
+        }
+        /** Drawn by Obsidian, with the path the note has then. */
+        const draw = async (source: string): Promise<Drawn> => {
+            let child: unknown
+            const el = { closest: () => null, contains: () => false, ownerDocument: doc }
+            await processors.get('tab')!(
+                source,
+                fake<HTMLElement>(el),
+                fake({
+                    sourcePath: file.path,
+                    getSectionInfo: () => null,
+                    addChild: (holder: MarkdownRenderChild) => (child = blockIn(holder))
+                })
+            )
+            return child as Drawn
+        }
+        const block = await draw(RIFF)
+        file.path = 'Songs/Renamed.md'
+        return { block, draw, vault, written: () => Promise.all(writes) }
+    }
+
+    it('writes Keep this view and Edit as alphaTex in the renamed note', async () => {
+        const view = await renamed()
+        view.block.keepView('tab')
+        await view.written()
+        expect(view.vault).toEqual({ text: quoted(`staves: tab\n${RIFF}`), notices: [] })
+
+        const edit = await renamed()
+        edit.block.textTab.edit()
+        await edit.written()
+        expect(edit.vault.notices).toEqual([])
+        expect(edit.vault.text).toContain('> /* Converted from this text tab:')
+    })
+
+    it('lets Keep through, writes it in the renamed note, and the new block takes the focus', async () => {
+        const { block, draw, vault, written } = await renamed()
+        const check = block.domEvents.find(
+            (e) => e.type === 'click' && fake<{ capture?: boolean }>(e.options ?? {}).capture
+        )!
+        let stopped = false
+        check.callback({
+            target: { closest: () => ({}) },
+            stopPropagation: () => void (stopped = true),
+            preventDefault: () => {}
+        })
+        expect([stopped, vault.notices]).toEqual([false, []])
+        // True: the new block says "Loop kept", as its place is known.
+        expect(block.keepLoop('1-2')).toBe(true)
+        await written()
+        expect(vault).toEqual({ text: quoted(`loop: 1-2\n${RIFF}`), notices: [] })
+        const did: string[] = []
+        const next = await draw(`loop: 1-2\n${RIFF}`)
+        next.onDrawn({
+            focusLoopClear: () => did.push('focus'),
+            sayLoopKept: () => did.push('said')
+        })
+        expect(did).toEqual(['focus', 'said'])
     })
 })
 

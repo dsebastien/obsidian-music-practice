@@ -22,7 +22,7 @@ import type { AlphaTabRuntime, AlphaTabWindow } from './alphatab.service'
 import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
-import { addBlock, drawLeftBlocks, leaveBlocks } from './block-holder'
+import { addBlock, drawLeftBlocks, leaveBlocks, noteAt } from './block-holder'
 import type { DrawBlock, NoteFiles } from './block-holder'
 import { dropTab } from './tab-drop'
 import { TabLinks } from './tab-links'
@@ -768,15 +768,19 @@ export class NotationBlocks {
                     asCode(el, language, source)
                     return
                 }
+                // Its path is read when asked: a rename changes it, and the block stays drawn.
+                const note = noteAt(ctx.sourcePath, this.plugin.app.vault)
                 // Where the block is in its note: Obsidian's section, else the editor's (a block
                 // in a callout in live preview has no section).
                 const section = () =>
-                    ctx.getSectionInfo(el) ?? tabs.editorSection?.(el, ctx.sourcePath) ?? null
+                    ctx.getSectionInfo(el) ?? tabs.editorSection?.(el, note.path) ?? null
                 const request: ConvertRequest = {
                     el,
                     language,
                     source,
-                    sourcePath: ctx.sourcePath,
+                    get sourcePath() {
+                        return note.path
+                    },
                     section
                 }
                 // Actions that change the note, only in a note (a canvas card's text isn't one).
@@ -788,7 +792,7 @@ export class NotationBlocks {
                     const at = section()
                     return at
                         ? {
-                              sourcePath: ctx.sourcePath,
+                              sourcePath: note.path,
                               line: at.lineStart,
                               source,
                               holder: blockHolder(el)
