@@ -62,4 +62,37 @@ describe('built stylesheet', () => {
         expect(selectors.length).toBeGreaterThan(0)
         expect(selectors.filter((selector) => !isOwnSelector(selector))).toEqual([])
     })
+
+    // Obsidian clips a block of the editor (`contain: paint !important`, and `overflow: hidden`
+    // under the mouse): the sticky bar of a long tab jumped, its panels were cut (#176).
+    describe('live preview blocks', () => {
+        const blockRules = () =>
+            [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+                .map((match) => ({ selector: (match[1] ?? '').trim(), body: match[2] ?? '' }))
+                .filter(({ selector }) => selector.includes('.cm-embed-block'))
+
+        test('a block with a tab or score is not clipped', () => {
+            const rule = blockRules().find(({ body }) => /contain:/.test(body))
+            expect(rule?.body).toMatch(/overflow:\s*visible/)
+            expect(rule?.body).toMatch(/contain:\s*none\s*!important/)
+            // What `contain` gave besides the clip: a stacking context, margins kept inside.
+            expect(rule?.body).toMatch(/isolation:\s*isolate/)
+            expect(rule?.body).toMatch(/display:\s*flow-root/)
+        })
+
+        test('an open panel paints over the next lines and blocks', () => {
+            const rule = blockRules().find(({ body }) => /z-index:/.test(body))
+            expect(rule?.selector).toContain("[aria-expanded='true']")
+        })
+
+        test('no rule reaches a block without a tab or score', () => {
+            const rules = blockRules()
+            expect(rules.length).toBeGreaterThan(0)
+            for (const { selector } of rules) {
+                expect(selector).toMatch(
+                    /\.cm-embed-block\.cm-preview-code-block:has\(\.mn-tab[ )]/
+                )
+            }
+        })
+    })
 })
