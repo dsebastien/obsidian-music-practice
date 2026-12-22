@@ -100,6 +100,56 @@ describe('leaveBlocks with a block that throws (#165)', () => {
     })
 })
 
+describe('leaveBlocks: what it goes through and what it keeps (#165)', () => {
+    it('takes the blocks there when it starts, each once, also when the set changes meanwhile', () => {
+        const live = new Set<MarkdownRenderChild>()
+        const freed: string[] = []
+        for (const name of ['a', 'b']) {
+            const block = new MarkdownRenderChild(fake<HTMLElement>({}))
+            // Its unload drops it, and something it held comes back in the set.
+            block.onunload = () => {
+                freed.push(name)
+                live.delete(block)
+                if (freed.length < 5) live.add(new Late(freed))
+            }
+            block.load()
+            live.add(block)
+        }
+        leaveBlocks(live)
+        expect(freed).toEqual(['a', 'b'])
+    })
+
+    it('leaves on the window what the next copy of this code reads, with no hold on the page', () => {
+        const { ctx } = embed()
+        const block = new Block(fake<HTMLElement>({ closest: () => ({}) }))
+        addBlock(ctx, block, 'tab', ':4 0.6')
+        leaveBlocks([block])
+        // The plugin that comes back is another copy of the module: only this name joins them.
+        const key = Symbol.for('music-practice.left-blocks')
+        const left = [...(Reflect.get(window, key) as Set<{ holder: unknown }>)]
+        expect(left).toHaveLength(1)
+        expect(left[0]).toMatchObject({
+            language: 'tab',
+            source: ':4 0.6',
+            note: { path: 'Song.md' }
+        })
+        // Weak: a callout that Obsidian drops while the plugin is off is not kept.
+        expect(left[0]!.holder).toBeInstanceOf(WeakRef)
+        Reflect.deleteProperty(window, key)
+    })
+})
+
+/** A block that joins the set while `leaveBlocks` goes through it. */
+class Late extends MarkdownRenderChild {
+    constructor(private readonly freed: string[]) {
+        super(fake<HTMLElement>({}))
+        this.load()
+    }
+    override onunload(): void {
+        this.freed.push('late')
+    }
+}
+
 describe('leaveBlocks and drawLeftBlocks (#165)', () => {
     /** The size observers alive in the element's window: each fires when `show` is called. */
     let observers: (() => void)[] = []
@@ -208,8 +258,11 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         leaveBlocks([block])
         el.offsetWidth = 0
         const drawn = back(['tab'])
+        const [waiting] = observers
         show()
         expect(drawn).toEqual([])
+        // The same one waits on: a new one fires at once, and would go on for ever.
+        expect(observers[0]).toBe(waiting)
         // A setting changed meanwhile: still one wait.
         back(['tab'])
         expect(observers).toHaveLength(1)
@@ -253,7 +306,7 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
     const codeIn = (around: string | null, language: string, text: string) => {
         const pre = Object.assign(elIn(around), {
             tagName: 'PRE',
-            replacedBy: null as unknown,
+            replacedBy: fake<unknown>(null),
             replaceWith: (el: unknown) => void (pre.replacedBy = el)
         })
         const code = {
@@ -383,6 +436,33 @@ describe('NotationBlocks turned off and on (#165)', () => {
         ])
         // Outside a callout, Obsidian asks for them again itself.
         expect(load().loads).toEqual([])
+    })
+
+    it('unloads the tabs before the diagrams (a fretboard frees its exercise tab too)', async () => {
+        const { blocks, processors } = load()
+        const { ctx, kept } = embed()
+        const order: string[] = []
+        for (const [language, source] of [
+            ['chord', 'G'],
+            ['tab', ':4 0.6']
+        ] as const) {
+            await processors.get(language)!(source, el(false), ctx)
+            const block = fake<Held>(fake<Held>(kept).children.at(-1)).children[0]!
+            block.register(() => void order.push(language))
+        }
+        blocks.unload()
+        expect(order).toEqual(['tab', 'chord'])
+    })
+
+    it("keeps a text tab's text, not the alphaTex it draws, for the next draw", async () => {
+        const text = ['e', 'B', 'G', 'D', 'A', 'E'].map((s) => `${s}|--0--2--|`).join('\n')
+        const { blocks, processors } = load()
+        await processors.get('tab')!(text, el(true), embed().ctx)
+        blocks.unload()
+        const key = Symbol.for('music-practice.left-blocks')
+        const left = [...(Reflect.get(window, key) as Set<{ source: string }>)]
+        expect(left.map(({ source }) => source)).toEqual([text])
+        Reflect.deleteProperty(window, key)
     })
 
     it('draws the blocks of a callout in live preview again when it is back on', async () => {

@@ -109,20 +109,25 @@ describe('What a tab was given of the plugin (#165)', () => {
         await o.resolveFile!('Song.gp')
         o.onTempoUnit!('percent')
         o.onKeepView!('tab')
-        o.onKeepLoop!('1-2')
+        // True would say that a new block says "Loop kept".
+        const kept: unknown = o.onKeepLoop!('1-2')
         const effects = typeof o.effects === 'function' ? o.effects() : o.effects
         const volume = typeof o.volume === 'function' ? o.volume() : o.volume
-        return { effects, volume }
+        return { effects, volume, kept }
     }
 
     it('is taken back when the plugin unloads: the library may keep the tab until the page goes', async () => {
         const { draw, blocks, asked, removed } = await setup()
         const options = (await draw())!
-        expect(await useAll(options)).toEqual({ effects: { dry: true }, volume: 0.5 })
+        expect(await useAll(options)).toEqual({
+            effects: { dry: true },
+            volume: 0.5,
+            kept: true
+        })
         expect(asked).toEqual(['index.json', 'Song.gp', 'percent', 'tab', '1-2'])
         expect(removed).toEqual([])
         blocks.unload()
-        expect(await useAll(options)).toEqual({ effects: {}, volume: 0 })
+        expect(await useAll(options)).toEqual({ effects: {}, volume: 0, kept: false })
         expect(asked).toHaveLength(5)
         // Its own controls in the bar (export, Save BPM, the text tab's) lead back to it too.
         expect(removed).toEqual(['[class^="mp-"]'])
