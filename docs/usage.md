@@ -111,11 +111,11 @@ When the metronome practices a note that has a time signature (`time_signature: 
 
 Tune by ear: the tuner plays the open strings of your tuning, and you match your instrument to them. Open it with **Tune** in the practice panel, or with the command **Open the tuner**.
 
-- **Tuning**: every named tuning for guitar, bass and ukulele (Standard, Drop D, DADGAD, Open G…). It starts on Standard, then on the last one you chose. When you change it, a line says which strings to move: "Low E down to D".
+- **Tuning**: every named tuning for guitar, bass and ukulele (Standard, Drop D, DADGAD, Open G…). It starts on Standard, then on the last one you played a string of. When you choose another, a line says which strings to move from the tuning your instrument has: "Low E down to D". You can look at several tunings: your instrument has a new one once you play a string of it. A line never asks for more than 5 semitones, and a tuning a string can't reach (Nashville, or a baritone ukulele from a ukulele) says that it needs other strings.
 - **Strings**: one button per string, from low to high, with its note and its number. Select a string to hear it in a loop, so both hands are free. Select it again to stop, or select another string. The note names follow **Settings → Notation blocks → Note names**. With **Left-handed** on, the strings go from high to low.
 - **Reference A**: 440 Hz. Select 432 or 442, or type a value from 400 to 480 (to a tenth). **Reset** goes back to 440. A string that sounds moves to the new reference at once, and the plugin keeps your value.
 
-Each note is within a fifth of a cent of its pitch. For that, the tuner always plays a computed string, whatever **Sound** you chose: recorded guitars are a few cents off, and move while they ring. It follows **Volume** and **Guitar sound** in Settings → Playback, but an overdriven guitar plays clean, because distortion hides the beats you tune by.
+Each note is within a fifth of a cent of its pitch. For that, the tuner always plays a computed string, whatever **Sound** you chose: recorded guitars are a few cents off, and move while they ring. It follows **Volume** and **Guitar sound** in Settings → Playback, but an overdriven guitar plays clean, because distortion hides the beats you tune by. With the volume at 0, the window says so when you select a string.
 
 Closing the window stops the sound.
 

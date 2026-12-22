@@ -11,6 +11,7 @@ import {
     tuningGroups
 } from '../domain/tuner'
 import type { TunerSettings } from '../domain/tuner'
+import type { GuitarSound } from '../domain/playback'
 import type { TunerTone } from '../services/tuner-tone'
 import { t } from '../i18n/i18n'
 
@@ -19,6 +20,10 @@ export interface TunerDeps {
     save: (change: Partial<TunerSettings>) => Promise<void>
     naming: () => Naming
     leftHanded: () => boolean
+    /** Settings → Playback → Volume, 0 to 1. */
+    volume: () => number
+    /** Settings → Playback → Guitar sound. */
+    guitar: () => GuitarSound
     /** The sound of this window's strings; the modal destroys it when it closes. */
     tone: (
         win: Window
@@ -30,27 +35,34 @@ const TWO_ROWS = 6
 
 /**
  * The tuner (#49): the strings of a tuning, each one a button that plays its open note in a loop.
- * Closing it stops the sound. `opener` is the button that opened it: the focus goes back there.
+ * Closing it stops the sound. `opener` is the button that opened it: the focus goes back there,
+ * unless `closed` says that a newer window is open.
  */
 export class TunerModal extends Modal {
+    /** The tuning shown. */
     private tuning: string
+    /** The tuning the instrument has: the one on opening, then the last one with a string played. */
+    private instrument: string
     private reference: number
     /** The number of the string that sounds; null when none does. */
     private sounding: number | null = null
     private tone: ReturnType<TunerDeps['tone']> | null = null
     private stringsEl: HTMLElement | null = null
+    private silentEl: HTMLElement | null = null
+    private soundEl: HTMLElement | null = null
     private readonly buttons = new Map<number, HTMLButtonElement>()
 
     constructor(
         app: App,
         private readonly deps: TunerDeps,
         private readonly opener: HTMLElement | null = null,
-        private readonly closed: () => void = () => {}
+        private readonly closed: () => boolean = () => true
     ) {
         super(app)
         // Obsidian gives the focus back itself, but to what had it: a tap may not focus a button.
         if (opener) this.shouldRestoreSelection = false
         ;({ tuning: this.tuning, reference: this.reference } = deps.settings())
+        this.instrument = this.tuning
     }
 
     override onOpen(): void {
@@ -62,6 +74,8 @@ export class TunerModal extends Modal {
         this.renderTuning(this.contentEl)
         this.renderStrings(this.contentEl)
         this.renderReference(this.contentEl)
+        this.soundEl = this.contentEl.createEl('p', { cls: 'mp-tuner-sound' })
+        this.showSound()
     }
 
     override onClose(): void {
@@ -69,13 +83,24 @@ export class TunerModal extends Modal {
         this.tone = null
         this.buttons.clear()
         this.contentEl.empty()
-        this.closed()
-        if (this.opener?.isConnected) this.opener.focus()
+        if (this.closed() && this.opener?.isConnected) this.opener.focus()
     }
 
     /** Settings → Playback → Volume changed while the tuner is open. */
     setVolume(volume: number): void {
         this.tone?.setVolume(volume)
+        this.showSilent(volume)
+    }
+
+    /** A string that is on with the volume at 0 says so, in place of silence. */
+    private showSilent(volume = this.deps.volume()): void {
+        const silent = this.sounding !== null && volume === 0
+        this.silentEl?.setText(silent ? t('tuner.silent') : '')
+    }
+
+    private showSound(): void {
+        const clean = this.deps.guitar() === 'overdrive'
+        this.soundEl?.setText(t(clean ? 'tuner.soundClean' : 'tuner.sound'))
     }
 
     private renderTuning(root: HTMLElement): void {
@@ -92,12 +117,10 @@ export class TunerModal extends Modal {
             attr: { role: 'status' }
         })
         select.addEventListener('change', () => {
-            const before = this.tuning
             this.tuning = select.value
             this.stop()
-            change.setText(tuningChange(before, this.tuning, this.deps.naming()) ?? '')
+            change.setText(tuningChange(this.instrument, this.tuning, this.deps.naming()) ?? '')
             this.drawStrings()
-            void this.deps.save({ tuning: this.tuning })
         })
     }
 
@@ -107,6 +130,7 @@ export class TunerModal extends Modal {
             attr: { 'role': 'group', 'aria-label': t('tuner.strings') }
         })
         this.drawStrings()
+        this.silentEl = root.createDiv({ cls: 'mp-tuner-silent', attr: { role: 'status' } })
         root.createEl('p', { cls: 'mp-tuner-hint', text: t('tuner.hint') })
     }
 
@@ -151,6 +175,12 @@ export class TunerModal extends Modal {
             return
         }
         this.mark(string)
+        this.showSound()
+        // The user tunes to it now. The line of what changes stays: it's what they are doing.
+        if (this.instrument !== this.tuning) {
+            this.instrument = this.tuning
+            void this.deps.save({ tuning: this.tuning })
+        }
     }
 
     private stop(): void {
@@ -162,6 +192,7 @@ export class TunerModal extends Modal {
         this.sounding = sounding
         for (const [string, button] of this.buttons)
             button.setAttribute('aria-pressed', String(string === sounding))
+        this.showSilent()
     }
 
     private renderReference(root: HTMLElement): void {

@@ -3,6 +3,10 @@ export const tunerEn = {
     'tuner.title': 'Tuner',
     'tuner.hint':
         'Select a string to hear its open note again and again. Select it once more to stop.',
+    'tuner.silent': 'The volume is at 0. Raise it in Settings → Playback → Volume.',
+    'tuner.sound': "The tuner has its own exact sound: the Sound setting doesn't apply.",
+    'tuner.soundClean':
+        "The tuner has its own exact sound: the Sound setting doesn't apply, and your overdriven guitar plays clean.",
     'tuner.tuning': 'Tuning',
     'tuner.strings': 'Open strings',
     'tuner.stringNumber': 'String {string}',
@@ -33,6 +37,5 @@ export const tunerEn = {
     'tuner.string.numbered': '{note} (string {string})',
     'tuner.change.down': '{string} down to {note}',
     'tuner.change.up': '{string} up to {note}',
-    'tuner.change.octaveDown': '{string} down an octave',
-    'tuner.change.octaveUp': '{string} up an octave'
+    'tuner.change.otherStrings': 'This tuning needs other strings.'
 } as const

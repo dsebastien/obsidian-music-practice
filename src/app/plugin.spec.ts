@@ -1,9 +1,10 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { produce } from 'immer'
 import { Menu } from 'obsidian'
 import type { App, PluginManifest } from 'obsidian'
 import { MusicPracticePlugin } from './plugin'
 import { DEFAULT_SETTINGS, createDefaultSettings } from './types/plugin-settings.intf'
+import { TunerModal } from './ui/tuner-modal'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -86,6 +87,76 @@ describe('loading and unloading (#90)', () => {
         expect(calls).not.toContain('registerEvent')
         expect(calls).not.toContain('addCommand')
         expect(Reflect.get(plugin, 'notation')).toBeUndefined()
+    })
+})
+
+describe('the tuner window (#49)', () => {
+    /** The plugin with a bare app; the tuner windows it opens and closes, by number. */
+    function setUp() {
+        const did: string[] = []
+        const windows: TunerModal[] = []
+        const number = (w: TunerModal): number => {
+            if (!windows.includes(w)) windows.push(w)
+            return windows.indexOf(w) + 1
+        }
+        spyOn(TunerModal.prototype, 'open').mockImplementation(function (this: TunerModal) {
+            this.contentEl = fake<HTMLElement>({ empty: () => {} })
+            did.push(`open ${number(this)}`)
+        })
+        spyOn(TunerModal.prototype, 'close').mockImplementation(function (this: TunerModal) {
+            did.push(`close ${number(this)}`)
+        })
+        spyOn(TunerModal.prototype, 'setVolume').mockImplementation((v) => void did.push(`${v}`))
+        const plugin = Object.assign(
+            new MusicPracticePlugin(fake<App>({}), fake<PluginManifest>({})),
+            {
+                app: { workspace: { getLeavesOfType: () => [] } },
+                saveData: (): Promise<void> => Promise.resolve()
+            }
+        )
+        const button = () => {
+            const el = { isConnected: true, focused: 0, focus: () => void el.focused++ }
+            return el
+        }
+        return { plugin, did, windows, button }
+    }
+    afterEach(() => mock.restore())
+
+    test('is one at a time: opened again, the one before closes', () => {
+        const { plugin, did } = setUp()
+        plugin.openTuner()
+        plugin.openTuner()
+        expect(did).toEqual(['open 1', 'close 1', 'open 2'])
+    })
+
+    test('a window that closes late takes neither the focus nor the place of the newer one', () => {
+        const { plugin, windows, button, did } = setUp()
+        const [first, second] = [button(), button()]
+        plugin.openTuner(fake<HTMLElement>(first))
+        plugin.openTuner(fake<HTMLElement>(second))
+        windows[0]!.onClose()
+        expect(first.focused).toBe(0)
+        // The newer one is still the plugin's: it closes with it.
+        plugin.onunload()
+        expect(did.at(-1)).toBe('close 2')
+        windows[1]!.onClose()
+        expect(second.focused).toBe(1)
+    })
+
+    test('closes when the plugin unloads', () => {
+        const { plugin, did } = setUp()
+        plugin.openTuner()
+        plugin.onunload()
+        expect(did).toEqual(['open 1', 'close 1'])
+    })
+
+    test('takes a new volume at once', async () => {
+        const { plugin, did } = setUp()
+        plugin.openTuner()
+        await plugin.updateSettings((draft) => {
+            draft.playback.volume = 30
+        })
+        expect(did).toEqual(['open 1', '0.3'])
     })
 })
 

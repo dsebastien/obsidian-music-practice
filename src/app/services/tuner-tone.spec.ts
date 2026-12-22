@@ -8,10 +8,10 @@ import { TunerTone } from './tuner-tone'
 const fake = <T>(value: unknown): T => value as T
 
 class Param {
-    glides: { value: number; at: number }[] = []
+    glides: { value: number; at: number; time: number }[] = []
     constructor(public value: number) {}
-    setTargetAtTime(value: number, at: number): void {
-        this.glides.push({ value, at })
+    setTargetAtTime(value: number, at: number, time: number): void {
+        this.glides.push({ value, at, time })
     }
 }
 
@@ -111,10 +111,12 @@ describe('the tuner tone', () => {
 
     it('plays a string in a loop, at the exact note of the reference', () => {
         for (const reference of [440, 432, 415]) {
-            const { tone, playing, heard } = setUp()
+            const { tone, made, playing, heard } = setUp()
             tone.play(40, reference)
             expect(playing()).toHaveLength(1)
             expect(playing()[0]!.loop).toBe(true)
+            // A phone makes the context suspended, and suspends it when it comes back.
+            expect(made[0]!.resumed).toBe(1)
             expect(playing()[0]!.to!.connected).toBe(true)
             expect(Math.abs(centsBetween(heard(40), frequencyOf(40, reference)))).toBeLessThan(0.5)
         }
@@ -122,7 +124,8 @@ describe('the tuner tone', () => {
 
     it('comes to silence at the end of each turn, so the next pluck starts clean', () => {
         const { tone, playing } = setUp()
-        tone.play(64, 440)
+        // The low string: the high one may have died away by then.
+        tone.play(40, 440)
         const { data } = playing()[0]!.buffer!
         expect(data.length / 48000).toBe(3)
         expect(Math.abs(data.at(-1)!)).toBeLessThan(0.001)
@@ -153,6 +156,22 @@ describe('the tuner tone', () => {
         tone.setReference(432)
         expect(made[0]!.sources).toHaveLength(1)
         expect(Math.abs(centsBetween(heard(45), 108))).toBeLessThan(0.5)
+    })
+
+    it('glides to a new reference, a new volume and silence, without a click', () => {
+        const { tone, playing } = setUp()
+        tone.play(45, 440)
+        const { playbackRate, to } = playing()[0]!
+        tone.setReference(432)
+        tone.setVolume(0.2)
+        tone.stop()
+        const glides = [...playbackRate.glides, ...to!.gain.glides]
+        expect(glides).toHaveLength(3)
+        for (const { at, time } of glides) {
+            expect(at).toBe(5)
+            expect(time).toBeGreaterThanOrEqual(0.005)
+            expect(time).toBeLessThanOrEqual(0.05)
+        }
     })
 
     it('follows the volume, at the start and while it sounds', () => {

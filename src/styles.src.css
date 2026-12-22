@@ -644,14 +644,16 @@ video.mp-playalong-media {
     @apply font-semibold;
 }
 
-.mp-tuner-problem {
+.mp-tuner-problem,
+.mp-tuner-silent {
     @apply text-sm;
     color: var(--text-error);
 }
 
 /* Empty, they take no room but stay on the page: a hidden status isn't read out when it gets
    its first text. The margins are the gaps of their parents. */
-.mp-tuner-change:empty {
+.mp-tuner-change:empty,
+.mp-tuner-silent:empty {
     @apply -mt-3;
 }
 
@@ -659,7 +661,8 @@ video.mp-playalong-media {
     @apply -mt-1;
 }
 
-.mp-tuner-hint {
+.mp-tuner-hint,
+.mp-tuner-sound {
     color: var(--text-muted);
     font-size: var(--font-ui-small);
 }
@@ -692,13 +695,10 @@ video.mp-playalong-media {
 .mp-tuner [aria-pressed='true'] {
     color: var(--text-on-accent);
     background-color: var(--interactive-accent);
-}
-
-/* Forced colors drop the background: the outline still says which one is on. */
-@media (forced-colors: active) {
-    .mp-tuner [aria-pressed='true'] {
-        outline: 3px solid;
-    }
+    /* A frame too, so that color is not the only sign; it stays in forced colors, which drop the
+       background. Inside the button: the focus ring is around it. */
+    outline: 2px solid var(--text-normal);
+    outline-offset: -2px;
 }
 
 .mp-tuner-reference {

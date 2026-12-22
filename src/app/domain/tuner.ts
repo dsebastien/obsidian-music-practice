@@ -13,7 +13,7 @@ import type { GuitarSound } from './playback'
 export interface TunerSettings {
     /** The frequency of the A above middle C, in hertz. */
     reference: number
-    /** The tuning last chosen, by the library's id: `standard`, `drop-d`. */
+    /** The tuning last played, by the library's id: `standard`, `drop-d`. */
     tuning: string
 }
 
@@ -128,23 +128,30 @@ function stringName(tuning: TuningInfo, i: number, naming: Naming): string {
     return t('tuner.string.numbered', { note, string: tuning.strings - i })
 }
 
+/** The most a string is asked to move, in semitones: tightened further, it may break. */
+const FARTHEST = 5
+/** From this far on, in semitones, no string goes from one note to the other: it takes another. */
+const ANOTHER_STRING = 12
+
 /**
  * What to change to go from one tuning to another, in one line, low string first: "Low E down
  * to D". Null when nothing changes, or when the two don't have the same strings to compare
- * (another instrument, another number of strings).
+ * (another instrument, another number of strings). When a string would move too far, no list:
+ * an octave or more is a tuning for other strings, and in between the data can't say.
  */
 export function tuningChange(fromId: string, toId: string, naming: Naming): string | null {
     const from = tuningOf(fromId)
     const to = tuningOf(toId)
     if (!from || !to || from.instrument !== to.instrument || from.strings !== to.strings)
         return null
+    const farthest = Math.max(...from.pitches.map((p, i) => Math.abs((to.pitches[i] ?? p) - p)))
+    if (farthest >= ANOTHER_STRING) return t('tuner.change.otherStrings')
+    if (farthest > FARTHEST) return null
     const letters = lettersOf(to)
     const moves = from.pitches.flatMap((before, i) => {
         const by = (to.pitches[i] ?? before) - before
         if (by === 0) return []
         const string = stringName(from, i, naming)
-        if (by % 12 === 0)
-            return [t(by > 0 ? 'tuner.change.octaveUp' : 'tuner.change.octaveDown', { string })]
         const note = noteShown(letters[i] ?? '', naming)
         return [t(by > 0 ? 'tuner.change.up' : 'tuner.change.down', { string, note })]
     })

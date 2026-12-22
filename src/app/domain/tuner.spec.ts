@@ -151,18 +151,38 @@ describe('what changes from one tuning to another', () => {
         )
     })
 
-    it('says an octave as an octave', () => {
+    it('says that a tuning needs other strings when one is an octave or more away', () => {
+        const other = 'This tuning needs other strings.'
         expect(notes('nashville')).toBe('E3 A3 D4 G4 B3 E4')
-        expect(tuningChange('standard', 'nashville', 'letters')).toBe(
-            'Low E up an octave, A up an octave, D up an octave, G up an octave'
-        )
-        expect(tuningChange('nashville', 'standard', 'letters')).toContain('A down an octave')
+        expect(tuningChange('standard', 'nashville', 'letters')).toBe(other)
+        expect(tuningChange('nashville', 'standard', 'letters')).toBe(other)
+        expect(tuningChange('ukulele', 'baritone-ukulele', 'letters')).toBe(other)
+        expect(tuningChange('baritone-ukulele', 'ukulele', 'letters')).toBe(other)
+    })
+
+    it('never says to move a string by more than 5 semitones', () => {
+        // 7 semitones: other strings or not, the data can't say.
+        expect(tuningChange('a-standard', 'standard', 'letters')).toBeNull()
+        expect(tuningChange('standard', 'b-standard', 'letters')).toContain('Low E down to B')
+        let lists = 0
+        for (const from of all)
+            for (const to of all) {
+                if (from.instrument !== to.instrument || from.strings !== to.strings) continue
+                const line = tuningChange(from.id, to.id, 'letters')
+                if (!line?.includes(' to ')) continue
+                lists++
+                const moves = from.pitches.map((pitch, i) => Math.abs(to.pitches[i]! - pitch))
+                expect(Math.max(...moves)).toBeLessThanOrEqual(5)
+            }
+        expect(lists).toBeGreaterThan(500)
     })
 
     it('says nothing for the same tuning, or another number of strings', () => {
         expect(tuningChange('standard', 'standard', 'letters')).toBeNull()
         expect(tuningChange('standard', 'bass', 'letters')).toBeNull()
         expect(tuningChange('bass', 'ukulele', 'letters')).toBeNull()
+        expect(tuningChange('standard', 'seven-string', 'letters')).toBeNull()
+        expect(tuningChange('seven-string', 'standard', 'letters')).toBeNull()
         expect(tuningChange('gone', 'drop-d', 'letters')).toBeNull()
     })
 

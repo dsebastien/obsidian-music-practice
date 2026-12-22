@@ -6,6 +6,10 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.title': 'Accordeur',
     'tuner.hint':
         "Sélectionnez une corde pour l'entendre à vide, en boucle. Sélectionnez-la encore pour l'arrêter.",
+    'tuner.silent': 'Le volume est à 0. Montez-le dans Réglages → Lecture → Volume.',
+    'tuner.sound': "L'accordeur a son propre son, exact : le réglage Son ne s'applique pas.",
+    'tuner.soundClean':
+        "L'accordeur a son propre son, exact : le réglage Son ne s'applique pas, et votre guitare saturée joue en son clair.",
     'tuner.tuning': 'Accordage',
     'tuner.strings': 'Cordes à vide',
     'tuner.stringNumber': 'Corde {string}',
@@ -36,6 +40,5 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.string.numbered': '{note} (corde {string})',
     'tuner.change.down': '{string} descendu en {note}',
     'tuner.change.up': '{string} monté en {note}',
-    'tuner.change.octaveDown': "{string} descendu d'une octave",
-    'tuner.change.octaveUp': "{string} monté d'une octave"
+    'tuner.change.otherStrings': "Cet accordage demande d'autres cordes."
 }

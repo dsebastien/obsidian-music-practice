@@ -1837,6 +1837,10 @@ export class MusicPracticePlugin extends Plugin {
     /** The tuner (#49), one at a time: from its command, or from a button that gets the focus back. */
     openTuner(opener: HTMLElement | null = null): void {
         this.tuner?.close()
+        const sound = {
+            volume: () => volumeOf(this.settings.playback),
+            guitar: () => this.guitarFor()
+        }
         const tuner = new TunerModal(
             this.app,
             {
@@ -1847,16 +1851,15 @@ export class MusicPracticePlugin extends Plugin {
                     }),
                 naming: () => namingOf(this.settings.notationLayout.naming) ?? 'letters',
                 leftHanded: () => this.settings.notationLayout.leftHanded,
-                tone: (win) =>
-                    new TunerTone(win, {
-                        volume: () => volumeOf(this.settings.playback),
-                        guitar: () => this.guitarFor()
-                    })
+                ...sound,
+                tone: (win) => new TunerTone(win, sound)
             },
             opener,
             () => {
                 // A phone closes a window after its animation: another one may be open by then.
-                if (this.tuner === tuner) this.tuner = null
+                if (this.tuner !== tuner) return false
+                this.tuner = null
+                return true
             }
         )
         this.tuner = tuner

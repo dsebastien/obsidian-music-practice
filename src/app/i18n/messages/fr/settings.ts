@@ -219,10 +219,10 @@ export const settingsFr: Translation<typeof settingsEn> = {
         "Un clic sur un diagramme d'accord, de clavier ou de manche le joue, et un clic sur un point ou une touche joue cette note. Une barre sous chaque bloc joue ses diagrammes un par un ou tous à la suite, avec boucle, vitesse et son.",
     'settings.item.playEngine.name': 'Son',
     'settings.item.playEngine.desc':
-        'Pack de sons : les instruments enregistrés de GeneralUser GS, le meilleur son (à télécharger ci-dessous). Soundfont intégrée : des instruments enregistrés, légère, toujours disponible. Léger : un petit synthétiseur calculé, comme sur Obsidian Publish. Les tablatures et les partitions jouent le pack de sons ou la soundfont intégrée, jamais le synthétiseur léger.',
+        "Pack de sons : les instruments enregistrés de GeneralUser GS, le meilleur son (à télécharger ci-dessous). Soundfont intégrée : des instruments enregistrés, légère, toujours disponible. Léger : un petit synthétiseur calculé, comme sur Obsidian Publish. Les tablatures et les partitions jouent le pack de sons ou la soundfont intégrée, jamais le synthétiseur léger. L'accordeur a son propre son, exact, et n'utilise pas ce réglage.",
     'settings.item.playGuitar.name': 'Son de guitare',
     'settings.item.playGuitar.desc':
-        "La guitare qui joue les diagrammes d'accords, les manches, les rythmiques, les motifs de picking, les progressions et les grilles d'accords. Une note peut choisir la sienne avec sa propriété {property} (steel, nylon, clean ou overdrive), et un bloc avec une ligne guitar:. Les tablatures et les partitions gardent les instruments de leurs pistes. Un changement s'entend à la prochaine lecture.",
+        "La guitare qui joue les diagrammes d'accords, les manches, les rythmiques, les motifs de picking, les progressions et les grilles d'accords. Une note peut choisir la sienne avec sa propriété {property} (steel, nylon, clean ou overdrive), et un bloc avec une ligne guitar:. Les tablatures et les partitions gardent les instruments de leurs pistes. L'accordeur l'utilise aussi, mais joue une guitare saturée en son clair. Un changement s'entend à la prochaine lecture.",
     'settings.item.soundPack.name': 'Pack de sons',
     'settings.item.soundPack.desc':
         "{name} : un petit fichier par instrument, {size} au total ({license}). Un clic sur Télécharger récupère les fichiers sur jsDelivr (cdn.jsdelivr.net), vérifie chacun d'eux et les enregistre dans {folder}. Rien n'est téléchargé sans ce clic. Sans le pack, la soundfont intégrée joue.",
@@ -251,7 +251,7 @@ export const settingsFr: Translation<typeof settingsEn> = {
     'settings.soundPack.error.storage': "Le pack de sons n'a pas pu être enregistré dans {folder}.",
     'settings.item.playVolume.name': 'Volume',
     'settings.item.playVolume.desc':
-        "De 0 à 100. Le volume de toutes les barres de lecture : diagrammes, rythmiques et motifs de picking, progressions et grilles d'accords. Les barres n'ont pas de contrôle de volume.",
+        "De 0 à 100. Le volume de toutes les barres de lecture : diagrammes, rythmiques et motifs de picking, progressions et grilles d'accords, et celui de l'accordeur. Les barres n'ont pas de contrôle de volume.",
     'settings.item.playRoomLevel.name': 'Niveau de la reverb',
     'settings.item.playRoomLevel.desc':
         "De 0 à 100 (12,5 par défaut : une reverb légère). Le niveau de la pièce par rapport aux notes. Tout ce que le plugin joue sonne dans une même petite pièce, puis passe par un plafond souple, pour qu'un grattage fort ne soit pas coupé net. 0 coupe la reverb. À 0 et sans ampli, les notes vont droit à la sortie, sans reverb ni plafond à calculer : c'est le réglage pour un appareil lent où le son est haché. Un changement s'entend à la prochaine lecture.",

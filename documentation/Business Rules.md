@@ -209,9 +209,12 @@ This document defines the core business rules. These rules MUST be respected in 
 
 - By ear only for now. One window (`TunerModal`), from the command and from Tune in the practice panel; closing it stops the sound, closes its audio context and gives the focus back to the button. The microphone will join the same window, between the tuning and the strings.
 - A played string is within 1 cent of its note (measured: 0.2). So the tuner never plays through the sound engines (sound pack up to 11 cents off and moving, built-in soundfont up to 8, light player up to 13): it plays the library's `pluckedString` at a corrected rate (`pluckRate`), with no room. Volume and Guitar sound of Settings → Playback apply; overdrive plays clean (it hides the beats). `tuner.spec.ts` measures every string of every named tuning, so a change of the library's string fails there.
-- The reference A is 400 to 480 Hz, to 0.1 Hz, 440 by default. It and the last tuning are kept in the settings (`tuner`), changed only in the window; a bad stored value gives the default, on its own.
+- The reference A is 400 to 480 Hz, to 0.1 Hz, 440 by default. It and the last tuning played are kept in the settings (`tuner`), changed only in the window; a bad stored value gives the default, on its own.
 - Tunings and their names come from the library (`tunings()`), never from a list of ours. The strings go low to high, high to low for a left-handed player; notes in the reader's naming, spelled as the tuning writes them.
-- What changes from one tuning to another is said only between tunings of one instrument with as many strings.
+- What changes from one tuning to another is said only between tunings of one instrument with as many strings, and from the tuning the instrument has: the stored one on opening, then the last one with a string played. Looking through the list moves neither it nor the stored tuning.
+- No string is ever asked to move by more than 5 semitones: then no list of moves. A string an octave or more away: the line says that the tuning needs other strings (certain); 6 to 11 semitones: nothing (the data can't say which strings are on).
+- The window says that Sound doesn't apply (and that an overdriven guitar plays clean), and, while a string is on, that the volume is at 0. A pressed button has a frame too, not only a color.
+- One tuner at a time: a window that closes late (a phone, after its animation) leaves the focus to the newer one.
 
 ## Translations (#112, #50)
 

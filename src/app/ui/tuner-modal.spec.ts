@@ -1,7 +1,20 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, mock } from 'bun:test'
+import * as obsidian from 'obsidian'
 import type { App } from 'obsidian'
+import type { GuitarSound } from '../domain/playback'
 import type { TunerSettings } from '../domain/tuner'
-import { TunerModal } from './tuner-modal'
+import { setLanguage } from '../i18n/i18n'
+
+const notices: string[] = []
+void mock.module('obsidian', () => ({
+    ...obsidian,
+    Notice: class {
+        constructor(message: string) {
+            notices.push(message)
+        }
+    }
+}))
+const { TunerModal } = await import('./tuner-modal')
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -78,6 +91,7 @@ function setUp(settings: TunerSettings = { reference: 440, tuning: 'standard' },
     const heard: string[] = []
     const saved: Partial<TunerSettings>[] = []
     const opener = new El('button')
+    const sound = { volume: 0.8, guitar: 'steel' as GuitarSound, broken: false, newer: false }
     let closed = 0
     const modal = new TunerModal(
         fake<App>({}),
@@ -89,8 +103,13 @@ function setUp(settings: TunerSettings = { reference: 440, tuning: 'standard' },
             },
             naming: () => 'letters',
             leftHanded: () => left,
+            volume: () => sound.volume,
+            guitar: () => sound.guitar,
             tone: () => ({
-                play: (midi, reference) => heard.push(`play ${midi} ${reference}`),
+                play: (midi, reference) => {
+                    if (sound.broken) throw new Error('no sound here')
+                    heard.push(`play ${midi} ${reference}`)
+                },
                 stop: () => heard.push('stop'),
                 setReference: (reference) => heard.push(`reference ${reference}`),
                 setVolume: (volume) => heard.push(`volume ${volume}`),
@@ -98,7 +117,10 @@ function setUp(settings: TunerSettings = { reference: 440, tuning: 'standard' },
             })
         },
         fake<HTMLElement>(opener),
-        () => closed++
+        () => {
+            closed++
+            return !sound.newer
+        }
     )
     const root = new El('div')
     modal.contentEl = fake<HTMLElement>(root)
@@ -120,6 +142,7 @@ function setUp(settings: TunerSettings = { reference: 440, tuning: 'standard' },
         heard,
         saved,
         opener,
+        sound,
         strings,
         press,
         pressed,
@@ -185,7 +208,85 @@ describe('the tuner window (#49)', () => {
         set('select', 'ukulele')
         expect(says('mp-tuner-change')).toBe('')
         expect(strings()).toHaveLength(4)
-        expect(saved).toEqual([{ tuning: 'standard' }, { tuning: 'ukulele' }])
+        // Looked at, not played: the instrument still has the tuning before.
+        expect(saved).toEqual([])
+    })
+
+    it('compares with the tuning of the instrument, not with the ones passed by', () => {
+        const { set, says, saved, press } = setUp()
+        for (const id of ['seven-string', 'a-standard', 'open-g', 'drop-d']) set('select', id)
+        expect(says('mp-tuner-change')).toBe('Low E down to D')
+        set('select', 'standard')
+        expect(says('mp-tuner-change')).toBe('')
+        set('select', 'drop-d')
+        expect(saved).toEqual([])
+        // A string of it played: the user tunes to it, with the line still there to read.
+        press('D String 6')
+        expect(says('mp-tuner-change')).toBe('Low E down to D')
+        press('A String 5')
+        expect(saved).toEqual([{ tuning: 'drop-d' }])
+        set('select', 'standard')
+        expect(says('mp-tuner-change')).toBe('Low D up to E')
+        set('select', 'drop-d')
+        expect(says('mp-tuner-change')).toBe('')
+    })
+
+    it('says that Sound does not apply, and that an overdriven guitar plays clean', () => {
+        const { says, sound, press } = setUp()
+        const plain = "The tuner has its own exact sound: the Sound setting doesn't apply."
+        expect(says('mp-tuner-sound')).toBe(plain)
+        // Changed in the settings while the window is open: heard, and said, at the next string.
+        sound.guitar = 'overdrive'
+        press('E String 6')
+        expect(says('mp-tuner-sound')).toContain('your overdriven guitar plays clean')
+        sound.guitar = 'nylon'
+        press('A String 5')
+        expect(says('mp-tuner-sound')).toBe(plain)
+    })
+
+    it('says that the volume is at 0 while a string is on', () => {
+        const { modal, says, sound, press, heard } = setUp()
+        const silent = 'The volume is at 0. Raise it in Settings → Playback → Volume.'
+        const volume = (to: number): void => {
+            sound.volume = to
+            modal.setVolume(to)
+        }
+        volume(0)
+        expect(says('mp-tuner-silent')).toBe('')
+        press('E String 6')
+        expect(says('mp-tuner-silent')).toBe(silent)
+        volume(0.5)
+        expect(says('mp-tuner-silent')).toBe('')
+        volume(0)
+        expect(says('mp-tuner-silent')).toBe(silent)
+        press('E String 6')
+        expect(says('mp-tuner-silent')).toBe('')
+        // And the string that sounds takes each new volume.
+        expect(heard).toEqual(['volume 0', 'play 40 440', 'volume 0.5', 'volume 0', 'stop'])
+    })
+
+    it('says both in French too', () => {
+        setLanguage('fr')
+        try {
+            const { says, sound, press } = setUp()
+            Object.assign(sound, { volume: 0, guitar: 'overdrive' })
+            press('E Corde 6')
+            expect(says('mp-tuner-silent')).toContain('Le volume est à 0.')
+            expect(says('mp-tuner-sound')).toContain('le réglage Son ne')
+        } finally {
+            setLanguage('en')
+        }
+    })
+
+    it('says why a string could not sound, and does not show it as on', () => {
+        const { set, press, pressed, sound, saved } = setUp()
+        set('select', 'drop-d')
+        sound.broken = true
+        notices.length = 0
+        press('D String 6')
+        expect(notices).toEqual(['no sound here'])
+        expect(pressed()).toEqual(['440 Hz'])
+        expect(saved).toEqual([])
     })
 
     it('moves what sounds to a new reference, keeps it, and resets it', () => {
@@ -224,5 +325,15 @@ describe('the tuner window (#49)', () => {
         expect(heard.at(-1)).toBe('destroy')
         expect(opener.focused).toBe(1)
         expect(closed()).toBe(1)
+        // Obsidian would give the focus to what had it: a tap may not focus a button.
+        expect(modal.shouldRestoreSelection).toBe(false)
+    })
+
+    it('leaves the focus to a newer window when it closes late', () => {
+        const { modal, opener, sound, closed } = setUp()
+        sound.newer = true
+        modal.onClose()
+        expect(closed()).toBe(1)
+        expect(opener.focused).toBe(0)
     })
 })
