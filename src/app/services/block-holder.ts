@@ -161,8 +161,9 @@ export type ProcessorOf = (language: string) => DrawBlock | undefined
 
 /**
  * Waits until a hidden block shows (its note is in reading view, its tab is behind another one,
- * its callout is folded): alphaTab draws nothing in a width of 0. A child of the block's holder,
- * so that the wait ends when Obsidian drops the block.
+ * its callout is folded or scrolled away): alphaTab draws nothing in a width of 0. An embed that
+ * reading view replaced can stay loaded off the page: never shown, never drawn. A child of the
+ * block's holder, so that the wait ends when Obsidian drops the block.
  */
 class ShownWatch extends Component {
     private observer: ResizeObserver | null = null
@@ -217,7 +218,7 @@ function drawLeft(left: LeftBlock, processorOf: ProcessorOf): void {
         const draw = processorOf(left.language)
         if (!draw || watches.has(left)) return
         const el = holder.containerEl
-        if (el.isConnected && el.offsetWidth === 0) {
+        if (el.offsetWidth === 0) {
             holder.addChild(new ShownWatch(holder, left, () => drawLeft(left, processorOf)))
             return
         }
