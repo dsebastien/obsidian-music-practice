@@ -731,7 +731,7 @@ export class NotationBlocks {
                 this.taken.add(language)
             }
         }
-        // The callouts of live preview, which Obsidian does not draw again (#165).
+        // The blocks that Obsidian does not draw again itself (#165).
         drawLeftBlocks((language) => this.registered.get(language as BlockLanguage))
     }
 

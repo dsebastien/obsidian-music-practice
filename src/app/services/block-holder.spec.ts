@@ -100,12 +100,37 @@ describe('leaveBlocks with a block that throws (#165)', () => {
 })
 
 describe('leaveBlocks and drawLeftBlocks (#165)', () => {
-    /** A block's element, in what `closest` finds around it. */
-    const elIn = (around: string | null) =>
-        fake<HTMLElement>({
-            closest: () =>
-                around ? { classList: { contains: (name: string) => name === around } } : null
-        })
+    /** The size observers alive in the element's window: each fires when `show` is called. */
+    let observers: (() => void)[] = []
+    /** A block's element, in what `closest` finds around it (`around` changes with the page). */
+    const elIn = (around: string | null) => {
+        const el = {
+            around,
+            isConnected: true,
+            offsetWidth: 600,
+            emptied: 0,
+            empty: () => void el.emptied++,
+            closest: (selector: string) =>
+                selector.split(', ').includes(`.${el.around}`) ? {} : null,
+            ownerDocument: {
+                defaultView: {
+                    ResizeObserver: class {
+                        constructor(private readonly fire: () => void) {}
+                        observe() {
+                            observers.push(this.fire)
+                        }
+                        disconnect() {
+                            observers = observers.filter((fire) => fire !== this.fire)
+                        }
+                    }
+                }
+            }
+        }
+        return fake<HTMLElement & typeof el>(el)
+    }
+    const show = () => {
+        for (const fire of [...observers]) fire()
+    }
     /** The plugin turned on: what it draws again, each as [language, source, path]. */
     const back = (languages: string[], blocks: Block[] = []) => {
         const drawn: string[][] = []
@@ -144,11 +169,68 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         expect(back(['tab'])).toEqual([])
     })
 
-    it('leaves the blocks Obsidian draws again itself: outside a callout, in an embed', () => {
+    it('draws a block of an embed again, unless Obsidian took its element out of the embed', () => {
+        // In live preview, a canvas card or a hover preview the embed keeps the element; in
+        // reading view Obsidian draws a new one, and the old one is in no embed any more.
         const { ctx } = embed()
-        const blocks = [new Block(elIn(null)), new Block(elIn('markdown-embed'))]
-        for (const block of blocks) addBlock(ctx, block, 'tab', ':4 0.6')
+        const kept = elIn('markdown-embed')
+        const replaced = elIn('markdown-embed')
+        const blocks = [kept, replaced, elIn(null)].map((el) => new Block(el))
+        for (const [i, block] of blocks.entries()) addBlock(ctx, block, 'tab', `:4 ${i}.6`)
         leaveBlocks(blocks)
+        replaced.around = null
+        expect(back(['tab'])).toEqual([['tab', ':4 0.6', 'Song.md']])
+        // What a block that threw when it was freed left there is gone.
+        expect(kept.emptied).toBe(1)
+        expect(back(['tab'])).toEqual([])
+    })
+
+    it('draws a hidden block once, when it shows: alphaTab draws nothing in a width of 0', () => {
+        const { ctx } = embed()
+        const el = elIn('cm-callout')
+        const block = new Block(el)
+        addBlock(ctx, block, 'tab', ':4 0.6')
+        leaveBlocks([block])
+        el.offsetWidth = 0
+        const drawn = back(['tab'])
+        show()
+        expect(drawn).toEqual([])
+        // A setting changed meanwhile: still one wait.
+        back(['tab'])
+        expect(observers).toHaveLength(1)
+        el.offsetWidth = 600
+        show()
+        expect(drawn).toEqual([['tab', ':4 0.6', 'Song.md']])
+        expect(observers).toEqual([])
+        expect(back(['tab'])).toEqual([])
+    })
+
+    it('ends the wait of a hidden block with the plugin, for the next one to draw it', () => {
+        const { ctx, held } = embed()
+        const el = elIn('cm-callout')
+        const block = new Block(el)
+        addBlock(ctx, block, 'tab', ':4 0.6')
+        leaveBlocks([block])
+        el.offsetWidth = 0
+        const drawn = back(['tab'])
+        leaveBlocks([])
+        expect(observers).toEqual([])
+        expect(held()).toEqual([{ own: true, blocks: 0 }])
+        el.offsetWidth = 600
+        expect(back(['tab'])).toHaveLength(1)
+        expect(drawn).toEqual([])
+    })
+
+    it('ends the wait of a hidden block when Obsidian drops it', () => {
+        const { ctx, kept } = embed()
+        const el = elIn('cm-callout')
+        const block = new Block(el)
+        addBlock(ctx, block, 'tab', ':4 0.6')
+        leaveBlocks([block])
+        el.offsetWidth = 0
+        back(['tab'])
+        kept.unload()
+        expect(observers).toEqual([])
         expect(back(['tab'])).toEqual([])
     })
 
@@ -212,7 +294,8 @@ describe('NotationBlocks turned off and on (#165)', () => {
             ownerDocument: { defaultView: {} },
             createDiv: () => ({ remove: () => {} }),
             onWindowMigrated: () => () => {},
-            closest: () => (callout ? { classList: { contains: () => true } } : null)
+            empty: () => {},
+            closest: () => (callout ? {} : null)
         })
 
     it('leaves none of its blocks in a component of Obsidian that lives on', async () => {

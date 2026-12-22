@@ -362,7 +362,7 @@ export class PlayAlongBlocks {
             this.taken = true
             return
         }
-        // The callouts of live preview, which Obsidian does not draw again (#165).
+        // The blocks that Obsidian does not draw again itself (#165).
         drawLeftBlocks((language) =>
             language === PLAYALONG_LANGUAGE ? this.process.bind(this) : undefined
         )

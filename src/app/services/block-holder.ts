@@ -11,7 +11,7 @@ export interface BlockSource {
 /** The holder each block was given to Obsidian in, and what the block is drawn from. */
 const held = new WeakMap<MarkdownRenderChild, { holder: MarkdownRenderChild } & BlockSource>()
 
-/** A block the turned off plugin left empty in a callout, to draw again when it is back on. */
+/** A block the turned off plugin left empty where Obsidian does not draw it again. */
 type LeftBlock = { holder: WeakRef<MarkdownRenderChild> } & BlockSource
 
 /**
@@ -19,7 +19,7 @@ type LeftBlock = { holder: WeakRef<MarkdownRenderChild> } & BlockSource
  * module. Plain data and weak references, nothing of the plugin that was turned off.
  */
 const LEFT = Symbol.for('music-practice.left-blocks')
-type LeftStore = { [LEFT]?: LeftBlock[] }
+type LeftStore = { [LEFT]?: Set<LeftBlock> }
 const store = (): LeftStore => window as LeftStore
 
 /** What a block drawn again gets, as Obsidian gives it in a callout of live preview: no section. */
@@ -67,19 +67,22 @@ export function removeBlock(block: MarkdownRenderChild): void {
 }
 
 /**
- * Whether a block is in a callout of live preview, and not in a note embedded there (Obsidian
- * draws that one again itself).
+ * Whether a block is where Obsidian keeps a drawing whatever is registered since (measured in
+ * 1.16.2): a callout of live preview, or a note's text shown in another place (an embed in live
+ * preview, a canvas card, a hover preview). Every other block is drawn again by Obsidian: a plain
+ * block of live preview, and all of reading view, whose embeds are in new elements then (the old
+ * one is out of its embed, so it does not count here when the plugin is back).
  */
-const inEditorCallout = (el: HTMLElement): boolean =>
-    el.closest?.('.cm-callout, .markdown-embed')?.classList.contains('cm-callout') ?? false
+const isKept = (el: HTMLElement): boolean => !!el.closest?.('.cm-callout, .markdown-embed')
 
 /**
- * The plugin unloads: its blocks are removed, and the ones in a callout in live preview are noted
- * for `drawLeftBlocks`. Obsidian draws every other block again when the plugin comes back.
+ * The plugin unloads: its blocks are removed, and the ones Obsidian does not draw again (`isKept`)
+ * are noted for `drawLeftBlocks`.
  * A block that throws stops nothing: the others leave too, the rest of the unload runs, and the
  * console gets the error once.
  */
 export function leaveBlocks(blocks: Iterable<MarkdownRenderChild>): void {
+    for (const watch of [...watches.values()]) watch.stop()
     const errors: unknown[] = []
     for (const block of [...blocks]) {
         const what = held.get(block)
@@ -88,9 +91,9 @@ export function leaveBlocks(blocks: Iterable<MarkdownRenderChild>): void {
         } catch (error: unknown) {
             errors.push(error)
         }
-        if (!what || !inEditorCallout(block.containerEl)) continue
+        if (!what || !isKept(block.containerEl)) continue
         const { holder, ...source } = what
-        ;(store()[LEFT] ??= []).push({ holder: new WeakRef(holder), ...source })
+        ;(store()[LEFT] ??= new Set()).add({ holder: new WeakRef(holder), ...source })
     }
     if (errors.length)
         window.reportError(
@@ -117,26 +120,74 @@ export type DrawBlock = (
     ctx: MarkdownPostProcessorContext
 ) => void | Promise<unknown>
 
+/** The processor of a language, undefined when this plugin has none. */
+export type ProcessorOf = (language: string) => DrawBlock | undefined
+
 /**
- * The plugin is back on: draws again the blocks it left in the callouts of live preview, in the
- * element and the holder Obsidian still has. Its editor keeps a callout's drawing as long as the
- * callout's text stays the same, whatever is registered since, and no public call redraws it
- * (#165). `processorOf` gives the processor of a language, undefined when this plugin has none
- * (turned off, or another caller's): the block waits.
+ * Waits until a hidden block shows (its note is in reading view, its tab is behind another one,
+ * its callout is folded): alphaTab draws nothing in a width of 0. A child of the block's holder,
+ * so that the wait ends when Obsidian drops the block.
  */
-export function drawLeftBlocks(processorOf: (language: string) => DrawBlock | undefined): void {
-    const waiting = store()[LEFT] ?? []
-    const later: LeftBlock[] = []
-    for (const left of waiting) {
-        const draw = processorOf(left.language)
-        const holder = left.holder.deref()
-        if (!holder || !isLoaded(holder)) continue
-        if (!draw) {
-            later.push(left)
-            continue
-        }
-        void draw(left.source, holder.containerEl, new LeftContext(holder, left.sourcePath))
+class ShownWatch extends Component {
+    private observer: ResizeObserver | null = null
+
+    constructor(
+        private readonly holder: MarkdownRenderChild,
+        private readonly left: LeftBlock,
+        private readonly shown: () => void
+    ) {
+        super()
     }
-    if (later.length) store()[LEFT] = later
-    else delete store()[LEFT]
+
+    override onload(): void {
+        const el = this.holder.containerEl
+        const win = (el.ownerDocument.defaultView ?? window) as Window & typeof globalThis
+        this.observer = new win.ResizeObserver(() => {
+            if (!el.offsetWidth) return
+            this.stop()
+            this.shown()
+        })
+        this.observer.observe(el)
+        watches.set(this.left, this)
+    }
+
+    override onunload(): void {
+        this.observer?.disconnect()
+        watches.delete(this.left)
+    }
+
+    stop(): void {
+        this.holder.removeChild(this)
+    }
+}
+
+/** The blocks waited for, by this load of the plugin (`leaveBlocks` ends them). */
+const watches = new Map<LeftBlock, ShownWatch>()
+
+/**
+ * The plugin is back on: draws again the blocks it left where Obsidian does not (`isKept`), in the
+ * element and the holder Obsidian still has. It keeps such a drawing as long as the text stays the
+ * same, whatever is registered since, and no public call redraws it (#165). A block whose language
+ * this plugin does not have (turned off, or another caller's) waits, and so does a hidden one,
+ * until it shows.
+ */
+export function drawLeftBlocks(processorOf: ProcessorOf): void {
+    for (const left of [...(store()[LEFT] ?? [])]) drawLeft(left, processorOf)
+}
+
+function drawLeft(left: LeftBlock, processorOf: ProcessorOf): void {
+    const holder = left.holder.deref()
+    if (holder && isLoaded(holder) && isKept(holder.containerEl)) {
+        const draw = processorOf(left.language)
+        if (!draw || watches.has(left)) return
+        const el = holder.containerEl
+        if (el.isConnected && el.offsetWidth === 0) {
+            holder.addChild(new ShownWatch(holder, left, () => drawLeft(left, processorOf)))
+            return
+        }
+        // Empty, unless the block threw when it was freed.
+        el.empty()
+        void draw(left.source, el, new LeftContext(holder, left.sourcePath))
+    }
+    store()[LEFT]?.delete(left)
 }
