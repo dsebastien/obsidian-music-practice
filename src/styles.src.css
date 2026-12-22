@@ -453,6 +453,28 @@ video.mp-playalong-media {
     font-size: var(--font-ui-smaller);
 }
 
+/* Live preview (#176). Obsidian clips each block of the editor (`contain: paint !important`), and
+   hides its overflow under the mouse, for the rounded corners of the hover outline. That made the
+   block the scroll box of a tab's bar, which jumped to the block's end, and cut the bar's panels.
+   Undone only for a code block that draws a tab or a score. A callout and an embed clip what they
+   hold in reading view too, and stay as Obsidian has them. `!important` on `overflow` holds against
+   a theme whose hover rule is stronger than Obsidian's (0,5,0). `isolation` keeps the
+   stacking context that `contain` made, `flow-root` the drawing's margins inside the block: the
+   editor measures its height without them otherwise, and the lines after it are off by as much. */
+.markdown-source-view.mod-cm6 .cm-content > .cm-embed-block.cm-preview-code-block:has(.mn-tab) {
+    overflow: visible !important;
+    contain: none !important;
+    isolation: isolate;
+    display: flow-root;
+}
+
+/* While a panel of the bar is open (Settings, Tracks, Parts), over the next lines and blocks. */
+.markdown-source-view.mod-cm6
+    .cm-content
+    > .cm-embed-block.cm-preview-code-block:has(.mn-tab [aria-haspopup][aria-expanded='true']) {
+    z-index: 1;
+}
+
 /* A plain-text tab shown as text (#84): Show as tab, and Edit as alphaTex (#60), under it. */
 .mp-tab-actions {
     @apply mt-1 flex flex-wrap gap-2;
