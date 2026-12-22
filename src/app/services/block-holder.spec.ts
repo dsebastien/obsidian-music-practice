@@ -3,7 +3,7 @@ import { MarkdownRenderChild } from 'obsidian'
 import type { MarkdownPostProcessorContext } from 'obsidian'
 import { NotationBlocks } from './notation.service'
 import type { NotationHost, TabHost } from './notation.service'
-import { addBlock, drawLeftBlocks, leaveBlocks, removeBlock } from './block-holder'
+import { addBlock, drawLeftBlocks, leaveBlocks, noteCodeBlocks, removeBlock } from './block-holder'
 import type { NoteFiles } from './block-holder'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
@@ -87,12 +87,12 @@ describe('leaveBlocks with a block that throws (#165)', () => {
         const problem = new Error('no')
         const blocks = [make('first'), make('second', problem), make('third')]
         const reported: unknown[] = []
-        const was = window.reportError
+        const was = Object.getOwnPropertyDescriptor(window, 'reportError')!
         window.reportError = (error: unknown) => void reported.push(error)
         try {
             leaveBlocks(blocks)
         } finally {
-            window.reportError = was
+            Object.defineProperty(window, 'reportError', was)
         }
         expect(order).toEqual(['first', 'second', 'third'])
         expect(held().map((h) => h.blocks)).toEqual([0, 0, 0])
@@ -247,6 +247,58 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         kept.unload()
         expect(observers).toEqual([])
         expect(back(['tab'])).toEqual([])
+    })
+
+    /** A block that Obsidian drew as code: its `pre` in a callout or not, and what replaces it. */
+    const codeIn = (around: string | null, language: string, text: string) => {
+        const pre = Object.assign(elIn(around), {
+            tagName: 'PRE',
+            replacedBy: null as unknown,
+            replaceWith: (el: unknown) => void (pre.replacedBy = el)
+        })
+        const code = {
+            parentElement: pre,
+            textContent: text,
+            classList: { contains: (name: string) => name === `language-${language}` }
+        }
+        return { pre, code }
+    }
+    /** What a post-processor gets: a part of the note that holds these blocks. */
+    const part = (...codes: { code: unknown }[]) =>
+        fake<HTMLElement>({ querySelectorAll: () => codes.map(({ code }) => code) })
+
+    it("draws the code Obsidian showed in a callout before the plugin's languages", () => {
+        // Obsidian starts with the note open: it draws it before the layout is ready.
+        const { ctx, held } = embed()
+        const callout = codeIn('cm-callout', 'tab', ':4 0.6\n')
+        const plain = codeIn(null, 'tab', ':4 1.6\n')
+        const other = codeIn('cm-callout', 'js', 'let a\n')
+        noteCodeBlocks(part(callout, plain, other), ctx, ['tab', 'playalong'])
+        const made: { cls: string; el: HTMLElement }[] = []
+        const g = globalThis as { createDiv?: unknown }
+        const was = g.createDiv
+        g.createDiv = ({ cls }: { cls: string }) => {
+            const el = elIn('cm-callout')
+            made.push({ cls, el })
+            return el
+        }
+        const blocks: Block[] = []
+        try {
+            expect(back(['tab'], blocks)).toEqual([['tab', ':4 0.6', 'Song.md']])
+        } finally {
+            g.createDiv = was
+        }
+        // As Obsidian does it: the block's own element in place of the code.
+        expect(made.map(({ cls }) => cls)).toEqual(['block-language-tab'])
+        expect(callout.pre.replacedBy).toBe(made[0]!.el)
+        expect(blocks[0]!.containerEl).toBe(made[0]!.el)
+        expect([plain.pre.replacedBy, other.pre.replacedBy]).toEqual([null, null])
+        expect(held().map((h) => h.blocks)).toEqual([1, 0])
+        // An off and on later: drawn again in that element.
+        leaveBlocks(blocks)
+        const again: Block[] = []
+        expect(back(['tab'], again)).toHaveLength(1)
+        expect(again[0]!.containerEl).toBe(made[0]!.el)
     })
 
     it('draws nothing in a callout that is gone, and keeps the blocks of other languages', () => {

@@ -59,7 +59,8 @@ import {
     timerRunningMessage
 } from './domain/timer'
 import type { TimerState } from './domain/timer'
-import { NotationBlocks, processorExists } from './services/notation.service'
+import { BLOCK_LANGUAGES, NotationBlocks, processorExists } from './services/notation.service'
+import { noteCodeBlocks } from './services/block-holder'
 import { DiagramImages } from './services/diagram-images.service'
 import { editorSection } from './services/editor-section'
 import { PlayAlongBlocks } from './services/playalong.service'
@@ -744,6 +745,20 @@ export class MusicPracticePlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.notation.sync())
         this.playAlong = new PlayAlongBlocks(this, this.playAlongDeps())
         this.app.workspace.onLayoutReady(() => this.playAlong.sync())
+        // At Obsidian's start: the blocks it draws until then, as code (#165).
+        if (!this.app.workspace.layoutReady) {
+            let waiting = true
+            this.app.workspace.onLayoutReady(() => void (waiting = false))
+            this.registerMarkdownPostProcessor((el, ctx) => {
+                if (waiting)
+                    noteCodeBlocks(
+                        el,
+                        ctx,
+                        [...BLOCK_LANGUAGES, PLAYALONG_LANGUAGE],
+                        this.app.vault
+                    )
+            })
+        }
         // A note closed: its players go (Obsidian may keep a closed note's blocks loaded).
         this.registerEvent(this.app.workspace.on('layout-change', () => this.playAlong.prune()))
         // Another theme (or a CSS snippet): tabs drawn in the old colors take the new ones (#165).

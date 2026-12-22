@@ -112,6 +112,33 @@ export function leaveBlocks(blocks: Iterable<MarkdownRenderChild>): void {
         )
 }
 
+/**
+ * Obsidian starts with a note open and draws it before the plugin's languages are registered (they
+ * wait for the layout, see `NotationBlocks.sync`): their blocks show as code. Notes them for
+ * `drawLeftBlocks`, which draws the ones Obsidian does not draw again itself (`isKept`). `el` and
+ * `ctx` are what a Markdown post-processor gets.
+ */
+export function noteCodeBlocks(
+    el: HTMLElement,
+    ctx: Pick<MarkdownPostProcessorContext, 'addChild' | 'sourcePath'>,
+    languages: readonly string[],
+    files?: NoteFiles
+): void {
+    for (const code of el.querySelectorAll('pre > code')) {
+        const language = languages.find((name) => code.classList.contains(`language-${name}`))
+        const pre = code.parentElement
+        if (!language || !pre) continue
+        const holder = new MarkdownRenderChild(pre)
+        ctx.addChild(holder)
+        ;(store()[LEFT] ??= new Set()).add({
+            holder: new WeakRef(holder),
+            language,
+            source: (code.textContent ?? '').replace(/\n$/, ''),
+            note: files?.getFileByPath(ctx.sourcePath) ?? { path: ctx.sourcePath }
+        })
+    }
+}
+
 /** Whether Obsidian still shows what this holder is in (it unloads it with its callout). */
 function isLoaded(holder: Component): boolean {
     let loaded = false
@@ -150,7 +177,7 @@ class ShownWatch extends Component {
 
     override onload(): void {
         const el = this.holder.containerEl
-        const win = (el.ownerDocument.defaultView ?? window) as Window & typeof globalThis
+        const win = el.ownerDocument.defaultView ?? window
         this.observer = new win.ResizeObserver(() => {
             if (!el.offsetWidth) return
             this.stop()
@@ -194,9 +221,14 @@ function drawLeft(left: LeftBlock, processorOf: ProcessorOf): void {
             holder.addChild(new ShownWatch(holder, left, () => drawLeft(left, processorOf)))
             return
         }
+        // Shown as code (`noteCodeBlocks`): a block's own element takes its place, as Obsidian does.
+        if (el.tagName === 'PRE') {
+            holder.containerEl = createDiv({ cls: `block-language-${left.language}` })
+            el.replaceWith(holder.containerEl)
+        }
         // Empty, unless the block threw when it was freed.
-        el.empty()
-        void draw(left.source, el, new LeftContext(holder, left.note))
+        else el.empty()
+        void draw(left.source, holder.containerEl, new LeftContext(holder, left.note))
     }
     store()[LEFT]?.delete(left)
 }
