@@ -24,6 +24,7 @@ import {
     type PlayerState
 } from './playalong-player'
 import { addBlock, drawLeftBlocks, leaveBlocks, removeBlock } from './block-holder'
+import type { NoteFiles } from './block-holder'
 import type { CountInHandle, CountInRequest } from './metronome.service'
 import { keepReadingViewOnTaps } from './player-taps'
 
@@ -332,7 +333,10 @@ class PlayAlongChild extends MarkdownRenderChild {
 }
 
 /** What registering needs from the plugin. */
-export type PlayAlongHost = Pick<Plugin, 'registerMarkdownCodeBlockProcessor'>
+export type PlayAlongHost = Pick<Plugin, 'registerMarkdownCodeBlockProcessor'> & {
+    /** `vault`: finds a block's note, whose path a rename changes; absent in some tests. */
+    app?: { vault: NoteFiles }
+}
 
 export class PlayAlongBlocks {
     private registered = false
@@ -410,7 +414,8 @@ export class PlayAlongBlocks {
                 this
             ),
             PLAYALONG_LANGUAGE,
-            source
+            source,
+            this.host.app?.vault
         )
     }
 

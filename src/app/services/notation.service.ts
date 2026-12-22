@@ -23,7 +23,7 @@ import type { RenderDefaults } from '../domain/notation-layout'
 import type { TempoUnit } from '../domain/playback'
 import { textTabView } from '../ui/text-tab-view'
 import { addBlock, drawLeftBlocks, leaveBlocks } from './block-holder'
-import type { DrawBlock } from './block-holder'
+import type { DrawBlock, NoteFiles } from './block-holder'
 import { dropTab } from './tab-drop'
 import { TabLinks } from './tab-links'
 import { colorsOf, keyOfApi, recolorTab } from './tab-colors'
@@ -525,6 +525,8 @@ export type NotationHost = Pick<Plugin, 'registerMarkdownCodeBlockProcessor'> & 
     app: {
         /** `containerEl`: in the main window (`recolorTabs`); absent in some tests. */
         workspace: Pick<Workspace, 'getLeavesOfType'> & Partial<Pick<Workspace, 'containerEl'>>
+        /** Finds a block's note, whose path a rename changes; absent in some tests. */
+        vault?: NoteFiles
     }
 }
 
@@ -722,7 +724,7 @@ export class NotationBlocks {
                             })
                         )
                     }
-                    addBlock(ctx, child, language, source)
+                    addBlock(ctx, child, language, source, this.plugin.app.vault)
                 }
                 this.plugin.registerMarkdownCodeBlockProcessor(language, process)
                 this.registered.set(language, process)
@@ -879,7 +881,7 @@ export class NotationBlocks {
                         { capture: true }
                     )
                 }
-                addBlock(ctx, child, language, source)
+                addBlock(ctx, child, language, source, this.plugin.app.vault)
             }
             this.plugin.registerMarkdownCodeBlockProcessor(language, process)
             this.registered.set(language, process)

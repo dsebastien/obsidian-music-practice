@@ -1,12 +1,16 @@
 import { Component, MarkdownRenderChild } from 'obsidian'
-import type { MarkdownPostProcessorContext } from 'obsidian'
+import type { MarkdownPostProcessorContext, TFile, Vault } from 'obsidian'
 
 /** What a block is drawn from. */
 export interface BlockSource {
     language: string
     source: string
-    sourcePath: string
+    /** The note's file, whose path follows a rename, also while the plugin is off. */
+    note: Pick<TFile, 'path'>
 }
+
+/** Where the note of a block is found. */
+export type NoteFiles = Pick<Vault, 'getFileByPath'>
 
 /** The holder each block was given to Obsidian in, and what the block is drawn from. */
 const held = new WeakMap<MarkdownRenderChild, { holder: MarkdownRenderChild } & BlockSource>()
@@ -28,8 +32,11 @@ class LeftContext implements MarkdownPostProcessorContext {
     frontmatter = null
     constructor(
         readonly holder: MarkdownRenderChild,
-        public sourcePath: string
+        readonly note: BlockSource['note']
     ) {}
+    get sourcePath(): string {
+        return this.note.path
+    }
     addChild(child: MarkdownRenderChild): void {
         this.holder.addChild(child)
     }
@@ -49,12 +56,14 @@ export function addBlock(
     ctx: Pick<MarkdownPostProcessorContext, 'addChild' | 'sourcePath'>,
     block: MarkdownRenderChild,
     language: string,
-    source: string
+    source: string,
+    files?: NoteFiles
 ): void {
     const again = ctx instanceof LeftContext ? ctx.holder : null
+    const note = files?.getFileByPath(ctx.sourcePath) ?? { path: ctx.sourcePath }
     const holder = again ?? new MarkdownRenderChild(block.containerEl)
     holder.addChild(block)
-    held.set(block, { holder, language, source, sourcePath: ctx.sourcePath })
+    held.set(block, { holder, language, source, note })
     if (!again) ctx.addChild(holder)
 }
 
@@ -187,7 +196,7 @@ function drawLeft(left: LeftBlock, processorOf: ProcessorOf): void {
         }
         // Empty, unless the block threw when it was freed.
         el.empty()
-        void draw(left.source, el, new LeftContext(holder, left.sourcePath))
+        void draw(left.source, el, new LeftContext(holder, left.note))
     }
     store()[LEFT]?.delete(left)
 }

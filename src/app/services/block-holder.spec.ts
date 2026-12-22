@@ -4,6 +4,7 @@ import type { MarkdownPostProcessorContext } from 'obsidian'
 import { NotationBlocks } from './notation.service'
 import type { NotationHost, TabHost } from './notation.service'
 import { addBlock, drawLeftBlocks, leaveBlocks, removeBlock } from './block-holder'
+import type { NoteFiles } from './block-holder'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -185,6 +186,20 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
         expect(back(['tab'])).toEqual([])
     })
 
+    it('draws a block with the present path of its note, renamed before or while it was off', () => {
+        const { ctx } = embed()
+        const note = { path: 'Song.md' }
+        const files = fake<NoteFiles>({
+            getFileByPath: (path: string) => (path === note.path ? note : null)
+        })
+        const block = new Block(elIn('cm-callout'))
+        addBlock(ctx, block, 'tab', ':4 0.6', files)
+        note.path = 'Renamed.md'
+        leaveBlocks([block])
+        note.path = 'Songs/Renamed.md'
+        expect(back(['tab'])).toEqual([['tab', ':4 0.6', 'Songs/Renamed.md']])
+    })
+
     it('draws a hidden block once, when it shows: alphaTab draws nothing in a width of 0', () => {
         const { ctx } = embed()
         const el = elIn('cm-callout')
@@ -252,6 +267,8 @@ describe('leaveBlocks and drawLeftBlocks (#165)', () => {
 describe('NotationBlocks turned off and on (#165)', () => {
     type Processor = Parameters<NotationHost['registerMarkdownCodeBlockProcessor']>[1]
 
+    /** The note, as its vault gives it: a rename changes its path. */
+    const file = { path: 'Song.md' }
     /** The plugin's blocks as one load of the plugin makes them; `loads`: the tabs drawn. */
     function load() {
         const processors = new Map<string, Processor>()
@@ -261,7 +278,10 @@ describe('NotationBlocks turned off and on (#165)', () => {
                 processors.set(language, processor)
                 return () => {}
             },
-            app: { workspace: { getLeavesOfType: () => [] } }
+            app: {
+                workspace: { getLeavesOfType: () => [] },
+                vault: fake({ getFileByPath: () => file })
+            }
         }
         const tabs: TabHost = {
             runtime: fake({
@@ -315,7 +335,7 @@ describe('NotationBlocks turned off and on (#165)', () => {
 
     it('draws the blocks of a callout in live preview again when it is back on', async () => {
         const { blocks, processors } = load()
-        const { ctx, held } = embed()
+        const { ctx, held, kept } = embed()
         await processors.get('tab')!(':4 0.6', el(true), ctx)
         await processors.get('chord')!('G', el(true), ctx)
         blocks.unload()
@@ -325,7 +345,16 @@ describe('NotationBlocks turned off and on (#165)', () => {
         // Once: a later sync (a setting changed) draws nothing more.
         back.blocks.sync()
         expect(back.loads).toHaveLength(2)
+        // The note was renamed: both blocks take its present path.
+        file.path = 'Renamed.md'
         back.blocks.unload()
+        const again = load()
+        expect(
+            fake<Held>(kept).children.map(
+                (holder) => fake<{ sourcePath: string }>(fake<Held>(holder).children[0]).sourcePath
+            )
+        ).toEqual(['Renamed.md', 'Renamed.md'])
+        again.blocks.unload()
         Reflect.deleteProperty(window, Symbol.for('music-practice.left-blocks'))
     })
 })
