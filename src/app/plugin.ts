@@ -66,6 +66,7 @@ import { editorSection } from './services/editor-section'
 import { PlayAlongBlocks } from './services/playalong.service'
 import type { PlayAlongDeps } from './services/playalong.service'
 import { mountPlayAlong, showPlayAlongMessage } from './ui/playalong-view'
+import { leaveFullScreen } from './ui/full-screen'
 import { askSectionName } from './ui/section-name-modal'
 import { PLAYALONG_LANGUAGE } from './domain/playalong'
 import type { BlockLanguage } from './services/notation.service'
@@ -959,6 +960,8 @@ export class MusicPracticePlugin extends Plugin {
         })
         setIcon(button, 'download')
         this.addSaveBpm(bar, result, sourcePath)
+        // The browser's full screen hides what Obsidian opens in the page's body, and Escape on a
+        // menu ends the library's covering mode too: Export and Save BPM leave both first (#165).
         button.addEventListener('click', (event) => {
             const menu = new Menu()
             menu.addItem((item) =>
@@ -985,7 +988,20 @@ export class MusicPracticePlugin extends Plugin {
                         }
                     })
             )
-            menu.showAtMouseEvent(event)
+            leaveFullScreen(result.el, (left) => {
+                if (!left) {
+                    menu.showAtMouseEvent(event)
+                    return
+                }
+                // The block is back in the note: at its button, wherever that is now.
+                button.focus()
+                // The score takes the note's width back first, which moves the button (measured:
+                // done within 40 ms).
+                button.win.setTimeout(() => {
+                    const { left: x, bottom: y } = button.getBoundingClientRect()
+                    menu.showAtPosition({ x, y }, button.ownerDocument)
+                }, 100)
+            })
         })
     }
 
@@ -1006,9 +1022,14 @@ export class MusicPracticePlugin extends Plugin {
             }
         })
         setIcon(button, 'gauge')
-        button.addEventListener('click', () =>
-            this.openSaveBpm(sourcePath, playedBpm(api.score?.tempo, tabSpeed(result)))
-        )
+        button.addEventListener('click', () => {
+            const played = playedBpm(api.score?.tempo, tabSpeed(result))
+            leaveFullScreen(result.el, (left) => {
+                // The dialog gives the focus back to what had it.
+                if (left) button.focus()
+                this.openSaveBpm(sourcePath, played)
+            })
+        })
     }
 
     /**
