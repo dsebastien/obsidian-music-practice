@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { produce } from 'immer'
+import { Menu } from 'obsidian'
 import type { App, PluginManifest } from 'obsidian'
 import { MusicPracticePlugin } from './plugin'
 import { DEFAULT_SETTINGS, createDefaultSettings } from './types/plugin-settings.intf'
+
+/** A test double typed as what it stands in for (it only has what the code under test reads). */
+const fake = <T>(value: unknown): T => value as T
 
 describe('default settings', () => {
     test('constructing the plugin never freezes the shared defaults', () => {
@@ -82,5 +86,223 @@ describe('loading and unloading (#90)', () => {
         expect(calls).not.toContain('registerEvent')
         expect(calls).not.toContain('addCommand')
         expect(Reflect.get(plugin, 'notation')).toBeUndefined()
+    })
+})
+
+describe("the blocks Obsidian draws before the plugin's languages (#165)", () => {
+    type PostProcessor = (el: unknown, ctx: unknown) => void
+
+    /** The plugin loaded in an Obsidian whose layout is ready or not; `ready` makes it ready. */
+    async function loaded(layoutReady: boolean) {
+        const waiting: (() => void)[] = []
+        const postProcessors: PostProcessor[] = []
+        const cleanups: (() => void)[] = []
+        const nothing = () => {}
+        const item = () => ({
+            addClass: nothing,
+            setAttr: nothing,
+            setText: nothing,
+            toggleClass: nothing,
+            addEventListener: nothing
+        })
+        const files = { path: 'Song.md' }
+        const plugin = Object.assign(
+            new MusicPracticePlugin(fake<App>({}), fake<PluginManifest>({})),
+            {
+                manifest: { id: 'music-practice', name: 'Music Practice', version: '0.0.0' },
+                app: {
+                    workspace: {
+                        layoutReady,
+                        onLayoutReady: (run: () => void) =>
+                            layoutReady ? run() : void waiting.push(run),
+                        on: nothing,
+                        getLeavesOfType: () => [],
+                        detachLeavesOfType: nothing
+                    },
+                    vault: {
+                        configDir: 'config',
+                        adapter: { exists: () => Promise.resolve(false) },
+                        on: nothing,
+                        getMarkdownFiles: () => [],
+                        getFileByPath: () => files
+                    },
+                    metadataCache: { on: nothing, getFileCache: () => null },
+                    loadLocalStorage: () => '0.0.0',
+                    saveLocalStorage: nothing
+                },
+                loadData: (): Promise<unknown> => Promise.resolve(null),
+                register: (cleanup: () => void) => void cleanups.push(cleanup),
+                registerInterval: (id: number) => void cleanups.push(() => clearInterval(id)),
+                registerMarkdownPostProcessor: (p: PostProcessor) => void postProcessors.push(p),
+                registerView: nothing,
+                registerEvent: nothing,
+                registerObsidianProtocolHandler: nothing,
+                registerMarkdownCodeBlockProcessor: nothing,
+                addCommand: nothing,
+                addRibbonIcon: nothing,
+                addStatusBarItem: item,
+                addSettingTab: nothing
+            }
+        )
+        await plugin.onload()
+        return {
+            postProcessors,
+            ready: () => {
+                for (const run of waiting.splice(0)) run()
+            },
+            off: () => {
+                plugin.onunload()
+                for (const cleanup of cleanups) cleanup()
+            }
+        }
+    }
+
+    const KEY = Symbol.for('music-practice.left-blocks')
+    /** Runs a post-processor on a part of a note with these code blocks; the languages noted. */
+    const noted = (process: PostProcessor, languages: string[]): string[] => {
+        const codes = languages.map((language) => ({
+            parentElement: {},
+            textContent: '',
+            classList: { contains: (name: string) => name === `language-${language}` }
+        }))
+        process({ querySelectorAll: () => codes }, { sourcePath: 'Song.md', addChild: () => {} })
+        const left = Reflect.get(window, KEY) as Set<{ language: string }> | undefined
+        Reflect.deleteProperty(window, KEY)
+        return [...(left ?? [])].map(({ language }) => language)
+    }
+
+    test("at Obsidian's start, every language's blocks are noted until the layout is ready", async () => {
+        const { postProcessors, ready, off } = await loaded(false)
+        expect(postProcessors).toHaveLength(1)
+        const [process] = postProcessors
+        const all = ['tab', 'score', 'chord', 'chords', 'playalong']
+        expect(noted(process!, [...all, 'js'])).toEqual(all)
+        // The languages are registered then: Obsidian draws the blocks with them.
+        ready()
+        expect(noted(process!, all)).toEqual([])
+        off()
+    })
+
+    test('turned on later, it goes through no part of a note', async () => {
+        const { postProcessors, off } = await loaded(true)
+        expect(postProcessors).toEqual([])
+        off()
+    })
+})
+
+describe('Export and Save BPM of a score in full screen (#165)', () => {
+    /** A drawn score with the plugin's controls in its bar; `did` is what happened, in order. */
+    function score(full: boolean) {
+        const did: string[] = []
+        let now = 0
+        let timers: { at: number; run: () => void }[] = []
+        let changed: (() => void) | null = null
+        const doc = {
+            fullscreenElement: null as unknown,
+            addEventListener: (_type: string, listener: () => void) => void (changed = listener),
+            removeEventListener: () => void (changed = null),
+            exitFullscreen: () => {
+                did.push('exit')
+                return Promise.resolve()
+            }
+        }
+        const clicks: Record<string, () => void> = {}
+        const bar = {
+            createEl: (_tag: string, { cls }: { cls: string }) => ({
+                ownerDocument: doc,
+                win: {
+                    setTimeout: (run: () => void, ms: number) => timers.push({ at: now + ms, run })
+                },
+                addEventListener: (_type: string, listener: (event: unknown) => void) => {
+                    clicks[cls] = () => listener({})
+                },
+                focus: () => did.push('focus'),
+                getBoundingClientRect: () => ({ left: 10, bottom: 20 })
+            })
+        }
+        const el = {
+            ownerDocument: doc,
+            contains: (other: unknown) => other === el,
+            classList: { contains: () => false },
+            querySelector: () => bar
+        }
+        if (full) doc.fullscreenElement = el
+        const plugin = Object.assign(
+            Object.create(MusicPracticePlugin.prototype) as MusicPracticePlugin,
+            {
+                items: { items: () => [{ path: 'Song.md' }] },
+                openSaveBpm: () => did.push('dialog')
+            }
+        )
+        const decorate = Reflect.get(plugin, 'decorateScore') as (
+            result: unknown,
+            sourcePath: string
+        ) => void
+        decorate.call(plugin, { el, api: { score: { tempo: 120 } } }, 'Song.md')
+        return {
+            did,
+            click: (cls: string) => clicks[cls]!(),
+            /** The browser has left full screen. */
+            left: () => {
+                doc.fullscreenElement = null
+                changed?.()
+            },
+            wait: (ms: number) => {
+                now += ms
+                const due = timers.filter(({ at }) => at <= now)
+                timers = timers.filter(({ at }) => at > now)
+                for (const { run } of due) run()
+            }
+        }
+    }
+
+    /** Runs `run` with the menus opened written in `did`. */
+    function withMenus(did: string[], run: () => void) {
+        const was = Object.getOwnPropertyDescriptors(Menu.prototype)
+        Menu.prototype.showAtMouseEvent = function () {
+            did.push('menu at the mouse')
+            return this
+        }
+        Menu.prototype.showAtPosition = function ({ x, y }) {
+            did.push(`menu at ${x},${y}`)
+            return this
+        }
+        try {
+            run()
+        } finally {
+            Object.defineProperties(Menu.prototype, was)
+        }
+    }
+
+    test('Export leaves full screen, then opens its menu at its button, once that is in place', () => {
+        const s = score(true)
+        withMenus(s.did, () => {
+            s.click('mp-score-export')
+            expect(s.did).toEqual(['exit'])
+            s.left()
+            expect(s.did).toEqual(['exit', 'focus'])
+            // The score takes the note's width back meanwhile (measured: 40 ms).
+            s.wait(50)
+            expect(s.did).toEqual(['exit', 'focus'])
+            s.wait(50)
+            expect(s.did).toEqual(['exit', 'focus', 'menu at 10,20'])
+        })
+    })
+
+    test('Save BPM leaves full screen, then opens its dialog, which gives its button the focus back', () => {
+        const s = score(true)
+        s.click('mp-score-save-bpm')
+        expect(s.did).toEqual(['exit'])
+        s.left()
+        expect(s.did).toEqual(['exit', 'focus', 'dialog'])
+    })
+
+    test('out of full screen, both open at once and leave the focus alone', () => {
+        const s = score(false)
+        withMenus(s.did, () => {
+            s.click('mp-score-export')
+            s.click('mp-score-save-bpm')
+        })
+        expect(s.did).toEqual(['menu at the mouse', 'dialog'])
     })
 })

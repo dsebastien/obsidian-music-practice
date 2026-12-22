@@ -11,7 +11,13 @@ const flush = async () => {
 }
 
 /** Tab blocks drawn through the plugin with renderTab replaced: the options of each call. */
-async function setup() {
+async function setup(
+    more: {
+        ready?: TabResult['ready']
+        module?: () => Promise<unknown>
+        decorate?: () => void
+    } = {}
+) {
     const removed: string[] = []
     const asked: string[] = []
     const given: TabOptions[] = []
@@ -30,7 +36,7 @@ async function setup() {
                     ]
                 },
                 api: null,
-                ready: new Promise(() => {}),
+                ready: more.ready ?? new Promise(() => {}),
                 focusSettings: () => false,
                 destroy: () => {}
             })
@@ -48,7 +54,7 @@ async function setup() {
     const processors = new Map<string, Processor>()
     const host: TabHost = {
         runtime: fake({
-            module: () => Promise.resolve({}),
+            module: more.module ?? (() => Promise.resolve({})),
             assets: () => ({
                 instruments: (file: string) => {
                     asked.push(file)
@@ -64,7 +70,8 @@ async function setup() {
         effects: () => ({ dry: true }),
         saveTempoUnit: (unit) => void asked.push(unit),
         keepView: (_request, staves) => void asked.push(staves),
-        keepLoop: (_request, value) => void asked.push(value)
+        keepLoop: (_request, value) => void asked.push(value),
+        ...(more.decorate ? { decorate: more.decorate } : {})
     }
     const blocks = new NotationBlocks(
         fake({
@@ -131,5 +138,25 @@ describe('What a tab was given of the plugin (#165)', () => {
         expect(asked).toHaveLength(5)
         // Its own controls in the bar (export, Save BPM, the text tab's) lead back to it too.
         expect(removed).toEqual(['[class^="mp-"]'])
+    })
+
+    it('leaves alone a drawing that finishes after its block began to draw again', async () => {
+        // The new one still waits for alphaTab: the old one must not get the plugin's controls,
+        // nor take the focus a Keep left for the new one.
+        let finish: (drawn: { ok: boolean }) => void = () => {}
+        let loads = 0
+        let decorated = 0
+        const { draw, blocks } = await setup({
+            ready: fake(new Promise((resolve) => (finish = resolve))),
+            module: () => (loads++ ? new Promise(() => {}) : Promise.resolve({})),
+            decorate: () => void decorated++
+        })
+        await draw()
+        blocks.redrawTabs()
+        expect(loads).toBe(2)
+        finish({ ok: true })
+        await flush()
+        expect(decorated).toBe(0)
+        blocks.unload()
     })
 })
