@@ -634,6 +634,106 @@ video.mp-playalong-media {
     }
 }
 
+/* Tuner (#49): the tuning, one button a string, the reference A. Doubled classes where
+   Obsidian's own button and input rules would win. */
+.mp-tuner {
+    container-type: inline-size;
+}
+
+.mp-tuner-change {
+    @apply font-semibold;
+}
+
+.mp-tuner-problem,
+.mp-tuner-silent {
+    @apply text-sm;
+    color: var(--text-error);
+}
+
+/* Empty, they take no room but stay on the page: a hidden status isn't read out when it gets
+   its first text. The margins are the gaps of their parents. */
+.mp-tuner-change:empty,
+.mp-tuner-silent:empty {
+    @apply -mt-3;
+}
+
+.mp-tuner-problem:empty {
+    @apply -mt-1;
+}
+
+.mp-tuner-hint,
+.mp-tuner-sound {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+.mp-tuner-strings {
+    @apply grid gap-2;
+    grid-template-columns: repeat(var(--mp-tuner-columns), minmax(0, 1fr));
+}
+
+/* A phone or a narrow window: six strings and more take two rows. */
+@container (max-width: 26rem) {
+    .mp-tuner-strings {
+        grid-template-columns: repeat(var(--mp-tuner-narrow), minmax(0, 1fr));
+    }
+}
+
+.mp-tuner-string.mp-tuner-string {
+    @apply flex h-auto flex-col items-center justify-center gap-0.5 px-1 py-2;
+    min-height: 4rem;
+}
+
+.mp-tuner-note {
+    @apply text-xl leading-tight font-semibold;
+}
+
+.mp-tuner-number {
+    @apply text-xs;
+}
+
+.mp-tuner [aria-pressed='true'] {
+    color: var(--text-on-accent);
+    background-color: var(--interactive-accent);
+    /* A frame too, so that color is not the only sign; it stays in forced colors, which drop the
+       background. Inside the button: the focus ring is around it. */
+    outline: 2px solid var(--text-normal);
+    outline-offset: -2px;
+}
+
+.mp-tuner-reference {
+    @apply flex flex-col gap-1;
+}
+
+.mp-tuner-label,
+.mp-tuner-other {
+    @apply text-xs;
+    color: var(--text-muted);
+}
+
+.mp-tuner-choices {
+    @apply flex flex-wrap items-center gap-2;
+}
+
+.mp-tuner-other {
+    @apply flex items-center gap-2;
+}
+
+.mp-tuner-other.mp-tuner-other input {
+    @apply w-20;
+}
+
+/* A finger needs 44 px. */
+@media (pointer: coarse) {
+    .mp-panel-tune.mp-panel-tune,
+    .mp-tuner-choices.mp-tuner-choices button,
+    .mp-tuner-other.mp-tuner-other input,
+    .mp-tuner .mp-tuner-tuning.mp-tuner-tuning {
+        height: 44px;
+        min-width: 44px;
+    }
+}
+
 /* Practice panel (#37). */
 .mp-panel {
     @apply flex flex-col gap-4;

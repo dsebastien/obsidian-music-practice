@@ -11,6 +11,8 @@ export const panelEn = {
     'panel.clear': 'Clear',
     'panel.logSession': 'Log this session',
     'panel.metronome': 'Metronome',
+    'panel.tune': 'Tune',
+    'panel.tuneLabel': 'Tune: open the tuner',
     'panel.timer.off': 'Timer off',
     'panel.timer.paused': 'Paused · {time}',
     'panel.timer.resume': 'Resume',

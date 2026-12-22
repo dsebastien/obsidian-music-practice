@@ -107,6 +107,9 @@ void mock.module('obsidian', () => ({
     Modal: class Modal {
         contentEl: HTMLElement = {} as HTMLElement
         titleEl: HTMLElement = {} as HTMLElement
+        setTitle(_title: string) {
+            return this
+        }
         open() {}
         close() {}
         onOpen() {}

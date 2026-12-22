@@ -217,10 +217,10 @@ export const settingsEn = {
         'A click on a chord, keyboard or fretboard diagram plays it, and a click on a dot or a key plays that note. One bar under each block plays its diagrams one by one or all in turn, with loop, speed and the sound.',
     'settings.item.playEngine.name': 'Sound',
     'settings.item.playEngine.desc':
-        'Sound pack: the recorded instruments of GeneralUser GS, the best sound (download it below). Built-in soundfont: recorded instruments, small, always there. Light: a small computed synthesizer, as on Obsidian Publish. Tabs and scores play the sound pack or the built-in soundfont, never the light synthesizer.',
+        'Sound pack: the recorded instruments of GeneralUser GS, the best sound (download it below). Built-in soundfont: recorded instruments, small, always there. Light: a small computed synthesizer, as on Obsidian Publish. Tabs and scores play the sound pack or the built-in soundfont, never the light synthesizer. The tuner has its own exact sound and does not use this setting.',
     'settings.item.playGuitar.name': 'Guitar sound',
     'settings.item.playGuitar.desc':
-        'The guitar that plays chord diagrams, fretboards, strumming and picking patterns, progressions and chord charts. A note can name its own with its {property} property (steel, nylon, clean or overdrive), and a block with a guitar: line. Tabs and scores keep the instruments of their tracks. A change is heard at the next Play.',
+        'The guitar that plays chord diagrams, fretboards, strumming and picking patterns, progressions and chord charts. A note can name its own with its {property} property (steel, nylon, clean or overdrive), and a block with a guitar: line. Tabs and scores keep the instruments of their tracks. The tuner uses it too, but plays an overdriven guitar clean. A change is heard at the next Play.',
     'settings.item.soundPack.name': 'Sound pack',
     'settings.item.soundPack.desc':
         '{name}: one small file per instrument, {size} in all ({license}). A click on Download gets the files from jsDelivr (cdn.jsdelivr.net), checks each one and saves them in {folder}. Nothing is downloaded without that click. Without the pack, the built-in soundfont plays.',
@@ -247,7 +247,7 @@ export const settingsEn = {
     'settings.soundPack.error.storage': 'The sound pack could not be saved in {folder}.',
     'settings.item.playVolume.name': 'Volume',
     'settings.item.playVolume.desc':
-        'From 0 to 100. The volume of every play bar: diagrams, strumming and picking patterns, progressions and chord charts. The bars have no volume control.',
+        'From 0 to 100. The volume of every play bar: diagrams, strumming and picking patterns, progressions and chord charts, and of the tuner. The bars have no volume control.',
     'settings.item.playRoomLevel.name': 'Room level',
     'settings.item.playRoomLevel.desc':
         'From 0 to 100 (12.5 by default, a light room). How loud the room is against the notes. Everything the plugin plays sounds in one small room, then goes through a soft ceiling, so a loud strum is not cut flat. 0 turns the room off. With 0 and no amplifier, the notes go straight to the output, with no room and no ceiling to compute: use it on a slow device where the sound stutters. A change is heard at the next Play.',

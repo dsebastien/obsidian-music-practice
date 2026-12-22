@@ -40,6 +40,7 @@ export const pluginFr: Translation<typeof pluginEn> = {
         'Exercice sur les notes, les accords ou les gammes pour la note courante',
     'plugin.command.identifyChord': 'Identifier cet accord',
     'plugin.command.simplifyChart': 'Simplifier cette grille',
+    'plugin.command.openTuner': "Ouvrir l'accordeur",
     'plugin.command.startMetronome': 'Démarrer le métronome',
     'plugin.command.stopMetronome': 'Arrêter le métronome',
     'plugin.command.speedTrainer': 'Montée en tempo pour la note courante',

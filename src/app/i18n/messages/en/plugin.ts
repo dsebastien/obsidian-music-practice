@@ -32,6 +32,7 @@ export const pluginEn = {
     'plugin.command.noteDrillCurrent': 'Drill notes, chords or scales for the current note',
     'plugin.command.identifyChord': 'Identify this chord',
     'plugin.command.simplifyChart': 'Simplify this chart',
+    'plugin.command.openTuner': 'Open the tuner',
     'plugin.command.startMetronome': 'Start metronome',
     'plugin.command.stopMetronome': 'Stop metronome',
     'plugin.command.speedTrainer': 'Speed trainer for the current note',
