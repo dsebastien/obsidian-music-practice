@@ -70,6 +70,35 @@ describe('addBlock and removeBlock (#165)', () => {
     })
 })
 
+describe('leaveBlocks with a block that throws (#165)', () => {
+    it('frees the others, empties every holder and reports the error once', () => {
+        const { ctx, held } = embed()
+        const order: string[] = []
+        const make = (name: string, problem?: Error) => {
+            const block = new MarkdownRenderChild(fake<HTMLElement>({}))
+            block.onunload = () => {
+                order.push(name)
+                if (problem) throw problem
+            }
+            addBlock(ctx, block, 'tab', name)
+            return block
+        }
+        const problem = new Error('no')
+        const blocks = [make('first'), make('second', problem), make('third')]
+        const reported: unknown[] = []
+        const was = window.reportError
+        window.reportError = (error: unknown) => void reported.push(error)
+        try {
+            leaveBlocks(blocks)
+        } finally {
+            window.reportError = was
+        }
+        expect(order).toEqual(['first', 'second', 'third'])
+        expect(held().map((h) => h.blocks)).toEqual([0, 0, 0])
+        expect(reported).toEqual([problem])
+    })
+})
+
 describe('leaveBlocks and drawLeftBlocks (#165)', () => {
     /** A block's element, in what `closest` finds around it. */
     const elIn = (around: string | null) =>

@@ -76,15 +76,28 @@ const inEditorCallout = (el: HTMLElement): boolean =>
 /**
  * The plugin unloads: its blocks are removed, and the ones in a callout in live preview are noted
  * for `drawLeftBlocks`. Obsidian draws every other block again when the plugin comes back.
+ * A block that throws stops nothing: the others leave too, the rest of the unload runs, and the
+ * console gets the error once.
  */
 export function leaveBlocks(blocks: Iterable<MarkdownRenderChild>): void {
+    const errors: unknown[] = []
     for (const block of [...blocks]) {
         const what = held.get(block)
-        removeBlock(block)
+        try {
+            removeBlock(block)
+        } catch (error: unknown) {
+            errors.push(error)
+        }
         if (!what || !inEditorCallout(block.containerEl)) continue
         const { holder, ...source } = what
         ;(store()[LEFT] ??= []).push({ holder: new WeakRef(holder), ...source })
     }
+    if (errors.length)
+        window.reportError(
+            errors.length === 1
+                ? errors[0]
+                : new AggregateError(errors, 'Blocks that did not unload')
+        )
 }
 
 /** Whether Obsidian still shows what this holder is in (it unloads it with its callout). */

@@ -492,17 +492,19 @@ class TabChild extends MarkdownRenderChild {
 
     /** Frees the drawing, without stopping a worker that still loads alphaTab (#165). */
     private dropResult(): void {
-        if (this.result) {
-            // The controls the plugin put in its bar lead back to the plugin too.
-            for (const own of this.result.el.querySelectorAll?.('[class^="mp-"]') ?? [])
-                own.remove()
-            dropTab(this.result, this.drawn)
-        }
-        this.links.cut()
+        const { result, links, drawn } = this
         this.links = new TabLinks()
         this.result = null
         this.drawn = false
         this.colors = null
+        try {
+            if (!result) return
+            // The controls the plugin put in its bar lead back to the plugin too.
+            for (const own of result.el.querySelectorAll?.('[class^="mp-"]') ?? []) own.remove()
+            dropTab(result, drawn)
+        } finally {
+            links.cut()
+        }
     }
 
     /** The document the block is in (a popout's, for a note in a popout window). */
