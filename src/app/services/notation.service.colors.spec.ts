@@ -179,7 +179,7 @@ async function setup() {
         const ctx = {
             sourcePath: 'Song.md',
             getSectionInfo: () => ({ lineStart: 2, lineEnd: 5, text: '' }),
-            addChild: (child: MarkdownRenderChild) => child.onload()
+            addChild: (child: MarkdownRenderChild) => child.load()
         }
         processors.get('tab')!(source, el, ctx)
         await flush()

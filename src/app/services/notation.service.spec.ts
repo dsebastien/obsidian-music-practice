@@ -19,6 +19,9 @@ import { textTabToAlphaTex } from '@dsebastien/music-notation'
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
 
+/** The block in what the plugin gives Obsidian (a plain holder, see `block-holder.ts`). */
+const blockIn = <T>(holder: T): T => (holder as { children?: T[] }).children?.[0] ?? holder
+
 const allOn = (): NotationToggles => ({
     chord: true,
     chords: true,
@@ -172,8 +175,8 @@ describe('NotationBlocks layout', () => {
         const children: MarkdownRenderChild[] = []
         const ctx: Pick<Context, 'addChild'> = {
             addChild: (child) => {
-                children.push(child)
-                child.onload()
+                children.push(blockIn(child))
+                child.load()
             }
         }
         const hosts: ReturnType<typeof hostEl>[] = []
@@ -213,7 +216,7 @@ describe('NotationBlocks layout', () => {
             ['A x02220', 'left'],
             ['C x32010', 'left']
         ])
-        children[0]!.onunload()
+        children[0]!.unload()
         blocks.redrawLayout()
         expect(drawn.slice(4).map((d) => d.source)).toEqual(['C x32010'])
     })
@@ -226,7 +229,7 @@ describe('NotationBlocks layout', () => {
         void processors.get('chord')!('A x02220', host.el, later as Context)
         // Drawn in one window, moved to a popout, then loaded.
         host.moveTo({})
-        child!.onload()
+        child!.load()
         expect(drawn.map((d) => d.destroyed)).toEqual([true, false])
         // Loaded where it was drawn: no second drawing.
         const { drawn: again, processors: p2 } = setup()
@@ -234,7 +237,7 @@ describe('NotationBlocks layout', () => {
         let c2: MarkdownRenderChild | null = null
         const later2: Pick<Context, 'addChild'> = { addChild: (c) => (c2 = c) }
         void p2.get('chord')!('A x02220', still.el, later2 as Context)
-        c2!.onload()
+        c2!.load()
         expect(again).toHaveLength(1)
     })
 
@@ -289,8 +292,8 @@ describe('NotationBlocks and note properties', () => {
             const ctx: Pick<Context, 'addChild' | 'sourcePath'> = {
                 sourcePath,
                 addChild: (child) => {
-                    children.push(child)
-                    child.onload()
+                    children.push(blockIn(child))
+                    child.load()
                 }
             }
             void processors.get('chord')!(source, hostEl().el, ctx as Context)
@@ -357,7 +360,7 @@ describe('NotationBlocks and note properties', () => {
         blocks.sync()
         const ctx: Pick<Context, 'addChild' | 'sourcePath'> = {
             sourcePath: 'Am7.md',
-            addChild: (child) => child.onload()
+            addChild: (child) => child.load()
         }
         void processors.get('fretboard')!('', hostEl().el, ctx as Context)
         void processors.get('fretboard')!('scale: A minor', hostEl().el, ctx as Context)
@@ -446,7 +449,7 @@ describe('NotationBlocks: tabs and scores', () => {
             const { el, made } = fakeEl(clicks)
             const ctx: Pick<Context, 'addChild' | 'sourcePath' | 'getSectionInfo'> = {
                 sourcePath,
-                addChild: (child) => children.push(child),
+                addChild: (child) => children.push(blockIn(child)),
                 getSectionInfo: () => null
             }
             void processors.get(language)!(source, el, ctx as Context)
@@ -602,7 +605,7 @@ describe('NotationBlocks: exercise tabs under fretboards (#70)', () => {
         blocks.sync()
         const ctx = {
             sourcePath: 'Scale.md',
-            addChild: (child: MarkdownRenderChild) => child.onload()
+            addChild: (child: MarkdownRenderChild) => child.load()
         }
         void processors.get('fretboard')!(
             'scale: A minor pentatonic\nposition: 1\nexercise: up-down',
@@ -787,7 +790,7 @@ describe('Tab and score errors show the block text', () => {
         const { el, node } = nodeEl()
         const ctx = {
             sourcePath: 'Song.md',
-            addChild: (child: MarkdownRenderChild) => child.onload()
+            addChild: (child: MarkdownRenderChild) => child.load()
         }
         void processors.get('tab')!(':4 0.6 (', el, fake(ctx))
         await Promise.resolve()
@@ -834,7 +837,7 @@ describe('NotationBlocks playback in time (#69)', () => {
         blocks.sync()
         const ctx: Pick<Context, 'addChild' | 'sourcePath'> = {
             sourcePath: 'Song.md',
-            addChild: (child) => child.onload()
+            addChild: (child) => child.load()
         }
         void processors.get('progression')!('key: G\nI V vi IV', hostEl().el, ctx as Context)
         void processors.get('chords')!('[G]Hello [D]world', hostEl().el, ctx as Context)
@@ -883,7 +886,7 @@ describe('NotationBlocks playback in time (#69)', () => {
             path = sourcePath
             const ctx: Pick<Context, 'addChild' | 'sourcePath'> = {
                 sourcePath,
-                addChild: (child) => child.onload()
+                addChild: (child) => child.load()
             }
             void processors.get('strum')!('D DU UDU', hostEl().el, ctx as Context)
         }
@@ -945,8 +948,8 @@ describe('Taps on a player keep reading view (#175)', () => {
             const ctx = {
                 sourcePath: 'Song.md',
                 addChild: (child: MarkdownRenderChild) => {
-                    children.push(child)
-                    child.onload()
+                    children.push(blockIn(child))
+                    child.load()
                 },
                 getSectionInfo: () => null
             }

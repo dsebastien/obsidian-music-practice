@@ -8,6 +8,9 @@ import type { TabHost } from './notation.service'
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
 
+/** The block in what the plugin gives Obsidian (a plain holder, see `block-holder.ts`). */
+const blockIn = <T>(holder: T): T => (holder as { children?: T[] }).children?.[0] ?? holder
+
 /** A page: its body, the element that has the focus, and its listeners (`focusin` apart). */
 function page() {
     const body = { isConnected: true, contains: () => true }
@@ -826,8 +829,8 @@ describe('Keep this view in tab blocks: the new block takes the focus (#165)', (
                 getSectionInfo: () =>
                     section ? { lineStart: line, lineEnd: line + 3, text: '' } : null,
                 addChild: (child: MarkdownRenderChild) => {
-                    children.push(child)
-                    child.onload()
+                    children.push(blockIn(child))
+                    child.load()
                 }
             }
             processors.get('tab')!(source, el, ctx)

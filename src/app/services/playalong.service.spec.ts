@@ -12,6 +12,9 @@ import type { CountInRequest } from './metronome.service'
 
 const fake = <T>(value: unknown): T => value as T
 
+/** The block in what the plugin gives Obsidian (a plain holder, see `block-holder.ts`). */
+const blockIn = <T>(holder: T): T => (holder as { children?: T[] }).children?.[0] ?? holder
+
 class FakeMedia implements PlayerMedia {
     currentTime = 0
     duration = 180
@@ -149,7 +152,7 @@ function harness(overrides: Partial<PlayAlongDeps> = {}) {
         const ctx = fake<MarkdownPostProcessorContext>({
             sourcePath,
             addChild: (child: { load: () => void; unload: () => void }) => {
-                children.push(child)
+                children.push(blockIn(child))
                 child.load()
             },
             getSectionInfo: () => ({ lineStart: 3, lineEnd: 7, text: '' })
@@ -381,6 +384,8 @@ describe('PlayAlongBlocks: lifecycle', () => {
         const second = h.draw('file: [[other.mp3]]').view!
         h.blocks.unload()
         expect(first.view!.destroyed).toBe(true)
+        // Unloaded, not only stopped: nothing Obsidian keeps holds the plugin (#165).
+        expect(fake<{ loaded: boolean }>(first.child).loaded).toBe(false)
         expect(second.destroyed).toBe(true)
         expect(h.blocks.liveCount()).toBe(0)
         first.child!.unload()

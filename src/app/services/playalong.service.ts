@@ -23,6 +23,7 @@ import {
     type PlayerMedia,
     type PlayerState
 } from './playalong-player'
+import { addBlock, drawLeftBlocks, leaveBlocks, removeBlock } from './block-holder'
 import type { CountInHandle, CountInRequest } from './metronome.service'
 import { keepReadingViewOnTaps } from './player-taps'
 
@@ -359,7 +360,12 @@ export class PlayAlongBlocks {
             this.registered = true
         } catch {
             this.taken = true
+            return
         }
+        // The callouts of live preview, which Obsidian does not draw again (#165).
+        drawLeftBlocks((language) =>
+            language === PLAYALONG_LANGUAGE ? this.process.bind(this) : undefined
+        )
     }
 
     status(): 'on' | 'off' | 'taken' {
@@ -392,7 +398,8 @@ export class PlayAlongBlocks {
             deps.showMessage(el, t('playalong.error.notMedia', { path: media.path }), source)
             return
         }
-        ctx.addChild(
+        addBlock(
+            ctx,
             new PlayAlongChild(
                 el,
                 source,
@@ -401,7 +408,9 @@ export class PlayAlongBlocks {
                 { ...media, kind },
                 () => ctx.getSectionInfo(el),
                 this
-            )
+            ),
+            PLAYALONG_LANGUAGE,
+            source
         )
     }
 
@@ -486,13 +495,13 @@ export class PlayAlongBlocks {
                 continue
             }
             const shown = open.has(child.sourcePath) || [...child.hosts].some((h) => open.has(h))
-            if (!shown) child.free()
+            if (!shown) removeBlock(child)
         }
     }
 
     /** A popout window closed: its players go. */
     windowClosed(win: Window): void {
-        for (const child of [...this.live]) if (child.view?.window === win) child.free()
+        for (const child of [...this.live]) if (child.view?.window === win) removeBlock(child)
     }
 
     /** A note was renamed or moved: its players and their states follow it. */
@@ -506,9 +515,9 @@ export class PlayAlongBlocks {
         for (const child of this.live) if (child.sourcePath === oldPath) child.sourcePath = newPath
     }
 
-    /** The plugin unloads: every player stops and is freed; the states go. */
+    /** The plugin unloads: every player stops and is freed (`leaveBlocks`, #165); the states go. */
     unload(): void {
-        for (const child of [...this.live]) child.free()
+        leaveBlocks(this.live)
         this.live.clear()
         this.states.clear()
         this.resumes.clear()
