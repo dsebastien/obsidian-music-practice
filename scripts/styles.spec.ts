@@ -22,6 +22,47 @@ function isOwnSelector(selector: string): boolean {
     )
 }
 
+// The hover rule that hides the overflow of an editor block, as Obsidian 1.16.2 writes it.
+const OBSIDIAN_HOVER_RULE =
+    '.markdown-source-view.mod-cm6 .cm-embed-block:not(.cm-table-widget, .cm-lang-base):hover'
+
+/** The selectors of a list, split at the commas outside brackets. */
+function selectorsOf(list: string): string[] {
+    const selectors = ['']
+    let depth = 0
+    for (const char of list) {
+        if (char === '(' || char === '[') depth++
+        if (char === ')' || char === ']') depth--
+        if (char === ',' && depth === 0) selectors.push('')
+        else selectors[selectors.length - 1] += char
+    }
+    return selectors.map((selector) => selector.trim().replace(/\s+/g, ' '))
+}
+
+/** Specificity as one number: ids, then classes, attributes and states, then elements. */
+function specificity(selector: string): number {
+    let total = 0
+    // The innermost brackets first: `:where()` counts nothing, `:is()`, `:not()` and `:has()`
+    // count as their strongest argument.
+    const functional = /:(where|is|not|has)\(([^()]*)\)/
+    let rest = selector.replace(/\[[^\]]*\]/g, '.attribute')
+    for (let match = functional.exec(rest); match; match = functional.exec(rest)) {
+        if (match[1] !== 'where') {
+            total += Math.max(...selectorsOf(match[2] ?? '').map(specificity))
+        }
+        rest = rest.replace(functional, '')
+    }
+    const count = (pattern: RegExp): number => {
+        const found = rest.match(pattern)?.length ?? 0
+        rest = rest.replace(pattern, ' ')
+        return found
+    }
+    const ids = count(/#[\w-]+/g)
+    const pseudoElements = count(/::[\w-]+/g)
+    const classes = count(/[.:][\w-]+/g)
+    return total + ids * 10_000 + classes * 100 + pseudoElements + count(/[a-z][\w-]*/gi)
+}
+
 /**
  * Obsidian loads a plugin's stylesheet into the whole app, so every rule in it
  * must target an element of this plugin. Tailwind's reset (Preflight) removes
@@ -68,12 +109,16 @@ describe('built stylesheet', () => {
     describe('live preview blocks', () => {
         const blockRules = () =>
             [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
-                .map((match) => ({ selector: (match[1] ?? '').trim(), body: match[2] ?? '' }))
-                .filter(({ selector }) => selector.includes('.cm-embed-block'))
+                .map((match) => ({
+                    selectors: selectorsOf(match[1] ?? ''),
+                    body: match[2] ?? ''
+                }))
+                .filter(({ selectors }) => selectors.some((it) => /\.cm-/.test(it)))
 
-        test('a block with a tab or score is not clipped', () => {
+        test('a block with a tab or score is not clipped, a stronger hover rule included', () => {
             const rule = blockRules().find(({ body }) => /contain:/.test(body))
-            expect(rule?.body).toMatch(/overflow:\s*visible/)
+            // A theme's hover rule can be stronger than Obsidian's.
+            expect(rule?.body).toMatch(/overflow:\s*visible\s*!important/)
             expect(rule?.body).toMatch(/contain:\s*none\s*!important/)
             // What `contain` gave besides the clip: a stacking context, margins kept inside.
             expect(rule?.body).toMatch(/isolation:\s*isolate/)
@@ -82,16 +127,29 @@ describe('built stylesheet', () => {
 
         test('an open panel paints over the next lines and blocks', () => {
             const rule = blockRules().find(({ body }) => /z-index:/.test(body))
-            expect(rule?.selector).toContain("[aria-expanded='true']")
+            expect(Number(/z-index:\s*(-?\d+)/.exec(rule?.body ?? '')?.[1])).toBeGreaterThan(0)
+            for (const selector of rule?.selectors ?? []) {
+                // The panel's button, not any other thing that unfolds in the block.
+                expect(selector).toMatch(
+                    /:has\(\.mn-tab \[aria-haspopup\]\[aria-expanded='true'\]\)$/
+                )
+            }
         })
 
-        test('no rule reaches a block without a tab or score', () => {
-            const rules = blockRules()
-            expect(rules.length).toBeGreaterThan(0)
-            for (const { selector } of rules) {
+        test('each selector reaches a block with a tab or score, and no other', () => {
+            const selectors = blockRules().flatMap((rule) => rule.selectors)
+            expect(selectors.length).toBeGreaterThan(0)
+            for (const selector of selectors) {
                 expect(selector).toMatch(
-                    /\.cm-embed-block\.cm-preview-code-block:has\(\.mn-tab[ )]/
+                    /\.cm-embed-block\.cm-preview-code-block:has\(\.mn-tab(?: [^()]*)?\)$/
                 )
+            }
+        })
+
+        test("each selector outranks Obsidian's hover rule", () => {
+            expect(specificity(OBSIDIAN_HOVER_RULE)).toBe(500)
+            for (const selector of blockRules().flatMap((rule) => rule.selectors)) {
+                expect(specificity(selector)).toBeGreaterThan(specificity(OBSIDIAN_HOVER_RULE))
             }
         })
     })
