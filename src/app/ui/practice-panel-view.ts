@@ -31,6 +31,8 @@ export interface PracticePanelDeps {
     noteDrill: () => void
     /** Ear training (#72): the drill's setup on Intervals by ear. */
     earTraining: () => void
+    /** The tuner (#49); `opener` gets the focus back when it closes. */
+    tune: (opener: HTMLElement) => void
     metronome: Metronome
     /** A learning note's time signature, as the metronome counts it (#77). */
     meterOf?: (path: string) => ItemMeter | null
@@ -128,7 +130,15 @@ export class PracticePanelView extends ItemView {
             .addEventListener('click', () => this.deps.logSession())
 
         const metronome = root.createDiv({ cls: 'mp-panel-section' })
-        metronome.createEl('h4', { text: t('panel.metronome') })
+        const metronomeHead = metronome.createDiv({ cls: 'mp-panel-head' })
+        metronomeHead.createEl('h4', { text: t('panel.metronome') })
+        // The tuner next to the other sound tool: the session's row of buttons has no room left.
+        const tune = metronomeHead.createEl('button', {
+            cls: 'mp-panel-tune',
+            text: t('panel.tune'),
+            attr: { 'aria-label': t('panel.tuneLabel') }
+        })
+        tune.addEventListener('click', () => this.deps.tune(tune))
         this.metronomeCleanup = renderMetronome(
             metronome,
             this.deps.metronome,

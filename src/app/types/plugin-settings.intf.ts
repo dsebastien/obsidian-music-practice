@@ -34,6 +34,8 @@ import type { PanelItem } from '../domain/panel'
 import type { MetronomeSettings } from '../domain/metronome'
 import type { UndoRecord } from '../domain/undo'
 import { DEFAULT_PRE_ROLL, MAX_PRE_ROLL } from '../domain/playalong'
+import { createDefaultTuner, tunerFrom } from '../domain/tuner'
+import type { TunerSettings } from '../domain/tuner'
 
 /** The play-along player (#75). */
 export interface PlayAlongSettings {
@@ -84,6 +86,8 @@ export interface PluginSettings {
     playAlong: PlayAlongSettings
     /** Saving diagrams as images (#51). */
     diagramImages: DiagramImageSettings
+    /** The reference A and the last tuning of the tuner (#49), changed in its window. */
+    tuner: TunerSettings
 }
 
 /** Save a diagram as an image (#51): where the files go, and whether a link goes in the note. */
@@ -164,7 +168,8 @@ export function createDefaultSettings(): PluginSettings {
         drillSeconds: 60,
         drills: { ...DEFAULT_DRILLS },
         diagramImages: { folder: '', embed: false },
-        playAlong: { enabled: true, preRoll: DEFAULT_PRE_ROLL }
+        playAlong: { enabled: true, preRoll: DEFAULT_PRE_ROLL },
+        tuner: createDefaultTuner()
     }
 }
 
@@ -256,6 +261,8 @@ export function settingsFrom(loaded: unknown): PluginSettings {
     if (typeof dr.guided !== 'boolean') dr.guided = DEFAULT_DRILLS.guided
     const preRoll = settings.playAlong.preRoll
     if (preRoll < 0 || preRoll > MAX_PRE_ROLL) settings.playAlong.preRoll = DEFAULT_PRE_ROLL
+    // The tuner (#49): a reference out of range, or a tuning the library doesn't have.
+    settings.tuner = tunerFrom(settings.tuner)
     // A pause from before the start, or in the future, or negative paused time: count no pause.
     const now = Date.now()
     if (

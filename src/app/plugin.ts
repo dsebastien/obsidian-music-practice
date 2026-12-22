@@ -192,6 +192,8 @@ import {
     simplerCopy,
     withOptionsOn
 } from './domain/simpler-chart'
+import { TunerModal } from './ui/tuner-modal'
+import { TunerTone } from './services/tuner-tone'
 import { SimplifyChartModal, type SimplifyChartEntry } from './ui/simplify-chart-modal'
 import { readChordName, titleOfName } from './domain/chord-name'
 import type { ClickLayout } from './ui/click-input'
@@ -246,6 +248,8 @@ export class MusicPracticePlugin extends Plugin {
     /** The window the backing loop plays in, stopped when that window closes. */
     private backingWindow: Window | null = null
     private logModal: LogPracticeModal | null = null
+    /** The tuner's window while it is open (#49). */
+    private tuner: TunerModal | null = null
     /** Settings found invalid on load and replaced by the defaults, to report once the UI is up. */
     private loadProblem: string | null = null
 
@@ -844,6 +848,7 @@ export class MusicPracticePlugin extends Plugin {
         releaseInstance(this, this.app)
         this.metronome?.destroy()
         this.backing?.destroy()
+        this.tuner?.close()
         // Drawings stay on screen after a plugin unloads: stop and free them first.
         this.notation?.unload()
         this.playAlong?.unload()
@@ -857,6 +862,7 @@ export class MusicPracticePlugin extends Plugin {
      */
     private applyVolume(level: number): void {
         this.backing?.update({ volume: level })
+        this.tuner?.setVolume(level)
         volumeChanged()
     }
 
@@ -1584,6 +1590,11 @@ export class MusicPracticePlugin extends Plugin {
             }
         })
         this.addCommand({
+            id: 'open-tuner',
+            name: t('plugin.command.openTuner'),
+            callback: () => this.openTuner()
+        })
+        this.addCommand({
             id: 'start-metronome',
             name: t('plugin.command.startMetronome'),
             callback: () => {
@@ -1813,6 +1824,7 @@ export class MusicPracticePlugin extends Plugin {
             drill: () => this.openDrill(),
             noteDrill: () => this.openNoteDrill(),
             earTraining: () => this.openNoteDrill(null, 'intervals-ear'),
+            tune: (opener) => this.openTuner(opener),
             metronome: this.metronome,
             metronomeDeps: () => this.metronomeDeps(),
             meterOf: (path) => {
@@ -1820,6 +1832,35 @@ export class MusicPracticePlugin extends Plugin {
                 return file ? this.meterOfNote(file) : null
             }
         }
+    }
+
+    /** The tuner (#49), one at a time: from its command, or from a button that gets the focus back. */
+    openTuner(opener: HTMLElement | null = null): void {
+        this.tuner?.close()
+        const tuner = new TunerModal(
+            this.app,
+            {
+                settings: () => this.settings.tuner,
+                save: (change) =>
+                    this.updateSettings((draft) => {
+                        Object.assign(draft.tuner, change)
+                    }),
+                naming: () => namingOf(this.settings.notationLayout.naming) ?? 'letters',
+                leftHanded: () => this.settings.notationLayout.leftHanded,
+                tone: (win) =>
+                    new TunerTone(win, {
+                        volume: () => volumeOf(this.settings.playback),
+                        guitar: () => this.guitarFor()
+                    })
+            },
+            opener,
+            () => {
+                // A phone closes a window after its animation: another one may be open by then.
+                if (this.tuner === tuner) this.tuner = null
+            }
+        )
+        this.tuner = tuner
+        tuner.open()
     }
 
     /** A chord change drill: from the pair picker, or on a given pair (#40). */

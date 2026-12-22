@@ -15,6 +15,7 @@ import { metronomeEn } from './messages/en/metronome'
 import { playalongEn } from './messages/en/playalong'
 import { backingEn } from './messages/en/backing'
 import { texttabEn } from './messages/en/texttab'
+import { tunerEn } from './messages/en/tuner'
 
 const AREAS: Record<string, Record<string, string>> = {
     common: commonEn,
@@ -30,7 +31,8 @@ const AREAS: Record<string, Record<string, string>> = {
     metronome: metronomeEn,
     playalong: playalongEn,
     backing: backingEn,
-    texttab: texttabEn
+    texttab: texttabEn,
+    tuner: tunerEn
 }
 
 /**
@@ -58,6 +60,7 @@ const SAME_AS_ENGLISH = new Set<string>([
     'plugin.backing.progressionName',
     'whatsnew.support.githubSponsors',
     'whatsnew.support.youtube',
+    'tuner.reference.hertz',
     'log.minutesShort',
     'log.modal.minutes',
     'log.modal.date',

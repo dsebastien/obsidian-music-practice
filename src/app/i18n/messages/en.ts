@@ -12,6 +12,7 @@ import { metronomeEn } from './en/metronome'
 import { playalongEn } from './en/playalong'
 import { backingEn } from './en/backing'
 import { texttabEn } from './en/texttab'
+import { tunerEn } from './en/tuner'
 
 /** The English table: the source of every key, and the fallback of every language. */
 export const en = {
@@ -28,5 +29,6 @@ export const en = {
     ...metronomeEn,
     ...playalongEn,
     ...backingEn,
-    ...texttabEn
+    ...texttabEn,
+    ...tunerEn
 } as const

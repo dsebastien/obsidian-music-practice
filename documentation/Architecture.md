@@ -12,6 +12,7 @@
     - `activity.service.ts`: activities (OSK activities type in its folder, else notes tagged `type/activity`), which one a session type counts for (`session_types`, the standalone fallback, or a question), mapping a type to an activity, creating one on the user's request.
     - `test-vault.ts`: test support only (an in-memory vault with a live link index for service specs); never imported by the plugin.
     - `metronome.service.ts`: one Web Audio metronome (look-ahead scheduling, speed trainer) shared by the panel, the modal and the commands.
+    - `tuner-tone.ts`: the tuner's sound (#49), one string in a loop at its exact pitch, on its own audio context for as long as its window is open.
     - `drill.service.ts`: chord change drill pairs (from the current chords and the pair exercise notes), saving best and last counts, creating pair notes.
     - `alphatab.service.ts`: alphaTab, embedded (script, font, soundfont as virtual modules), loaded per window from a blob URL (release checked against another plugin's); its assets, with the sound pack's files when they are on the device (`setInstruments`); the soundfont players for diagrams, one per engine (`sonivox` built-in, `generaluser` from the pack; light fallback); frees a window on popout close and every window on unload (blob URL revoked `SCRIPT_URL_KEEP_MS` later, #165).
     - `tab-colors.ts`: the colors alphaTab draws a tab with (the block's text color, as music-notation picks them); `recolorTab` applies new ones on `css-change` without stopping playback, and `keyOfApi` tells which colors an API holds (also checked once a tab is drawn: the theme may have changed while it loaded) (#165).
@@ -21,7 +22,7 @@
     - `voicing-notes.service.ts`: all the ways to play a chord: adds a chord note for a generated voicing (free title), switches a note to another voicing of its own shape, maps the library's shape names to the type's values.
     - `note-creator.service.ts`: new learning notes from the type's template (rendered without its prompts), with a chord's voicing and diagram.
     - `notation.service.ts`: registers the notation code block processors (one per enabled language, skipping languages another plugin owns) and renders through `@dsebastien/music-notation` (voicings included); the library's CSS is imported into `styles.css` at build time.
-- `src/app/ui/`: modals (practice next, plan, log, mastery, BPM, add, chord change drill, voicings of a chord, triads, easiest way, smooth this progression, imports, choose a chord reading), the practice panel view (right sidebar), the metronome view (panel and modal), and the item card renderer.
+- `src/app/ui/`: modals (tuner, practice next, plan, log, mastery, BPM, add, chord change drill, voicings of a chord, triads, easiest way, smooth this progression, imports, choose a chord reading), the practice panel view (right sidebar), the metronome view (panel and modal), and the item card renderer.
 - `src/app/settings/`: the declarative settings tab and `setting-paths.ts` (read, parse, validate settings by path).
 - `src/app/api.ts`: the public API (plain JSON, version 1).
 

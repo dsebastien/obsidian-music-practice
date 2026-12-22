@@ -14,6 +14,8 @@ export const panelFr: Translation<typeof panelEn> = {
     'panel.clear': 'Vider',
     'panel.logSession': 'Enregistrer cette séance',
     'panel.metronome': 'Métronome',
+    'panel.tune': 'Accorder',
+    'panel.tuneLabel': "Accorder : ouvrir l'accordeur",
     'panel.timer.off': 'Minuteur arrêté',
     'panel.timer.paused': 'En pause · {time}',
     'panel.timer.resume': 'Reprendre',

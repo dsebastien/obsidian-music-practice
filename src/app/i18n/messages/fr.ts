@@ -14,6 +14,7 @@ import { metronomeFr } from './fr/metronome'
 import { playalongFr } from './fr/playalong'
 import { backingFr } from './fr/backing'
 import { texttabFr } from './fr/texttab'
+import { tunerFr } from './fr/tuner'
 
 /** The French table: exactly the keys of the English one. */
 export const fr: Translation<typeof en> = {
@@ -30,5 +31,6 @@ export const fr: Translation<typeof en> = {
     ...metronomeFr,
     ...playalongFr,
     ...backingFr,
-    ...texttabFr
+    ...texttabFr,
+    ...tunerFr
 }
