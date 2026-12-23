@@ -50,6 +50,8 @@ export const tunerEn = {
     'tuner.word.inTune': 'In tune',
     'tuner.spoken': '{string}: {word}.',
     'tuner.next': 'Next: {string}',
+    'tuner.next.twin':
+        'Next: {string}. It has the same note as {twin}: select it first, then pluck it.',
     'tuner.next.none': 'All the strings are in tune.',
     'tuner.hear': 'Hear {string}',
     'tuner.hear.stop': 'Stop the sound',

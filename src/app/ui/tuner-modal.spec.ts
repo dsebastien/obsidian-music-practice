@@ -592,6 +592,21 @@ describe('the tuner with the microphone (#49)', () => {
         expect(strings()[0]!.classes.has('is-heard')).toBe(false)
     })
 
+    it('asks to select a string that has the same note as one with a tick', () => {
+        const { listen, hear, says, set, press, draw, strings } = setUp()
+        listen()
+        set('select', 'open-d5')
+        for (const midi of [38, 45, 50]) hear(midi, 0, 1.1)
+        expect(says('mp-tuner-next')).toBe(
+            'Next: D (string 3). It has the same note as D (string 4): select it first, then pluck it.'
+        )
+        press('D String 3')
+        draw()
+        expect(says('mp-tuner-next')).toBe('Next: D (string 3)')
+        hear(50, 0, 1.1)
+        expect(strings()[3]!.text).toBe('D String 3In tune')
+    })
+
     it('starts the ticks again with another tuning, and listens to its strings', () => {
         const { listen, hear, says, strings, set, asked, draw } = setUp()
         listen()

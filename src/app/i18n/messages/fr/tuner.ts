@@ -54,6 +54,8 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.word.inTune': 'Accordée',
     'tuner.spoken': '{string} : {word}.',
     'tuner.next': 'Ensuite : {string}',
+    'tuner.next.twin':
+        "Ensuite : {string}. Elle a la même note que {twin} : sélectionnez-la d'abord, puis jouez-la.",
     'tuner.next.none': 'Toutes les cordes sont accordées.',
     'tuner.hear': 'Écouter {string}',
     'tuner.hear.stop': 'Arrêter le son',

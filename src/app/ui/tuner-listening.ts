@@ -402,7 +402,12 @@ export class TunerListening {
 
     private nextLine(): string {
         const next = this.stringOf(this.check.next)
-        return next ? t('tuner.next', { string: this.nameOf(next) }) : t('tuner.next.none')
+        if (!next) return t('tuner.next.none')
+        const string = this.nameOf(next)
+        const twin = this.stringOf(this.check.twin)
+        return twin
+            ? t('tuner.next.twin', { string, twin: this.nameOf(twin) })
+            : t('tuner.next', { string })
     }
 
     private hearText(): string {

@@ -46,8 +46,6 @@ export class TuningCheck {
     /** The locked string got its tick since the lock: the next pluck frees it. */
     private lockDone = false
     private current: CheckedString | null = null
-    /** A new pluck may be another string with the same note. */
-    private plucked = true
     private noteAt = -Infinity
     private readAt = -Infinity
     private unclearSince: number | null = null
@@ -76,6 +74,17 @@ export class TuningCheck {
         return this.strings.find((s) => !this.tuned.has(s.string))?.string ?? null
     }
 
+    /**
+     * The string with a tick that has the same note as the next one: their sound is the same, so the
+     * next one must be locked to get its own tick. Null when there is none, or it is locked already.
+     */
+    get twin(): number | null {
+        const next = this.strings.find((s) => s.string === this.next)
+        if (!next || next === this.locked) return null
+        const twin = this.strings.find((s) => s.midi === next.midi && this.tuned.has(s.string))
+        return twin?.string ?? null
+    }
+
     /** Keeps to this string until the first pluck after its tick; null lets the tuner find it. */
     lock(string: number | null): void {
         this.locked = this.strings.find((s) => s.string === string) ?? null
@@ -98,7 +107,6 @@ export class TuningCheck {
     clear(): void {
         this.shown = this.current = this.unclearSince = this.coming = this.speaking = null
         this.unclear = false
-        this.plucked = true
         this.noteAt = -Infinity
         this.insideFor = this.outsideFor = this.overFor = 0
     }
@@ -132,7 +140,6 @@ export class TuningCheck {
     }
 
     private silence({ state, time }: Reading): void {
-        this.plucked = true
         if (state === 'attack') this.restart()
         this.unclearSince = state === 'unclear' ? (this.unclearSince ?? time) : null
         const silent = time - this.noteAt
@@ -158,7 +165,7 @@ export class TuningCheck {
         const string = (this.current = this.choose(pitch))
         const passed = time - this.noteAt
         this.noteAt = time
-        this.plucked = this.unclear = false
+        this.unclear = false
         this.unclearSince = null
         if (string !== before || passed > RULES.gap)
             this.insideFor = this.outsideFor = this.overFor = 0
@@ -228,15 +235,10 @@ export class TuningCheck {
         if (this.locked) return this.locked
         const { current, strings } = this
         const share = (s: CheckedString): number => shareOf(pitch, s.midi, strings)
-        if (current && share(current) <= RULES.keep) {
-            // Two strings with one note: a pluck after the tick is the other one.
-            const twin = this.plucked && this.tuned.has(current.string)
-            const other = twin
-                ? strings.find((s) => s.midi === current.midi && !this.tuned.has(s.string))
-                : undefined
-            return other ?? current
-        }
+        if (current && share(current) <= RULES.keep) return current
+        // More than one: they have the same note. One string must not tick two, so it is the one
+        // with a tick, if any.
         const near = strings.filter((s) => share(s) <= RULES.own)
-        return near.find((s) => !this.tuned.has(s.string)) ?? near[0] ?? null
+        return near.find((s) => this.tuned.has(s.string)) ?? near[0] ?? null
     }
 }

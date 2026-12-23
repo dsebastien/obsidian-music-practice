@@ -129,6 +129,7 @@ Select **Turn on the microphone**, allow it if your device asks, and pluck one s
 3. A string that is in tune gets a tick, and the window names the next one, from the thickest string. The ticks go away when you choose another tuning or another reference A, go from Normal to Fine, or turn off the microphone. A string loses its tick when it is clearly out again.
 
 - **New strings, or a string far from its note**: select that string first. The tuner then keeps to it. Without that, a very loose string can be taken for its neighbor, and the word would send you the wrong way. Once the string has its tick, pluck the next one: the tuner finds the strings itself again. You can also select the string again to free it at any time.
+- **Two strings with the same note**, as in Open D5: the tuner can't hear which one you play, so it ticks one of them; for the other, select it first, then pluck it.
 - **Which string?**: the note is between two strings. Select the one you are tuning.
 - **Precision**: **Normal** is within 5 cents, **Fine** within 3, for a recording for example. The plugin keeps your choice.
 - **Hear** plays the string you are on. The tuner doesn't listen while it plays, so it never takes its own sound for your instrument.

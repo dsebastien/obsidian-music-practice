@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { tunings } from '@dsebastien/music-notation'
 import type { ListeningState, Precision } from './listening'
 import { frequencyOf, tunerStrings } from './tuner'
 import { TuningCheck } from './tuning-check'
@@ -336,32 +337,61 @@ describe('the ticks', () => {
         expect(ticks()).toEqual([5])
     })
 
-    it('go one by one to strings with the same note, each with its own pluck', () => {
-        const check = new TuningCheck(
-            [
-                { string: 3, midi: 50 },
-                { string: 2, midi: 57 },
-                { string: 1, midi: 57 }
-            ],
-            'normal',
-            440
-        )
-        let time = 0
-        const ring = (state: ListeningState, seconds: number): void => {
-            for (let i = 0; i < seconds * 50; i++)
-                check.read({
-                    time: (time += 0.02),
-                    frequency: 220,
-                    state,
-                    confidence: 1,
-                    level: -20
-                })
+    /** The strings of a tuning that have the note of another one. */
+    const twinsOf = (pitches: readonly number[]): number[] =>
+        pitches.filter((midi, i) => pitches.indexOf(midi) !== i)
+
+    it('go to one string for each string plucked, in every tuning, also between near notes', () => {
+        for (const { id, pitches } of tunings())
+            for (const midi of new Set(pitches)) {
+                const { play, rest, ticks } = checking(id)
+                for (let pluck = 0; pluck < 3; pluck++) {
+                    play(midi, 0, 1)
+                    rest(pluck ? 2 : 0.1, 'unclear')
+                    rest(0.1, 'attack')
+                }
+                expect([id, midi, ticks().length]).toEqual([id, midi, 1])
+            }
+    })
+
+    it('go to a string with the same note as another once it is locked, in every such tuning', () => {
+        const withTwins = tunings().filter(({ pitches }) => twinsOf(pitches).length)
+        expect(withTwins.map(({ id }) => id)).toContain('open-d5')
+        for (const { id, pitches } of withTwins) {
+            const { check, play, rest, ticks } = checking(id)
+            const strings = tunerStrings(id, 'letters', false)
+            for (const { midi } of strings) {
+                play(midi, 0, 1)
+                rest(0.1, 'attack')
+            }
+            expect([id, ticks().length]).toEqual([id, new Set(pitches).size])
+            for (let left = twinsOf(pitches).length; left > 0; left--) {
+                const next = strings.find((s) => s.string === check.next)!
+                const twin = strings.find((s) => s.string === check.twin)!
+                expect(twin.midi).toBe(next.midi)
+                expect(ticks()).toContain(twin.string)
+                check.lock(next.string)
+                // Pressed: nothing more to say of it.
+                expect(check.twin).toBeNull()
+                rest(0.1, 'attack')
+                play(next.midi, 0, 1)
+                expect(ticks()).toContain(next.string)
+                rest(0.1, 'attack')
+                expect(check.lockedString).toBeNull()
+            }
+            expect([id, check.next, check.twin]).toEqual([id, null, null])
         }
-        ring('note', 3)
-        expect([...check.tuned]).toEqual([2])
-        ring('attack', 0.1)
-        ring('note', 1)
-        expect([...check.tuned]).toEqual([2, 1])
+    })
+
+    it('of the string locked first is not given to its twin when it is plucked again', () => {
+        const { check, play, rest, ticks } = checking('open-d5')
+        check.lock(3)
+        for (let pluck = 0; pluck < 3; pluck++) {
+            play(50, 0, 1)
+            rest(2)
+            rest(0.1, 'attack')
+        }
+        expect(ticks()).toEqual([3])
     })
 })
 
