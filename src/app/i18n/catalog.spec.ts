@@ -61,6 +61,7 @@ const SAME_AS_ENGLISH = new Set<string>([
     'whatsnew.support.githubSponsors',
     'whatsnew.support.youtube',
     'tuner.reference.hertz',
+    'tuner.precision.fine',
     'log.minutesShort',
     'log.modal.minutes',
     'log.modal.date',

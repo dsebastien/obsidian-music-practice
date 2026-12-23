@@ -6,14 +6,18 @@ import { centsBetween, measuredPitch } from './pitch.fixture'
 import {
     createDefaultTuner,
     frequencyOf,
+    listeningRange,
+    noteHeard,
     parseReference,
     pluckOf,
     pluckRate,
     tunerFrom,
     tunerStrings,
     tuningChange,
-    tuningGroups
+    tuningGroups,
+    weakStrings
 } from './tuner'
+import type { TunerSettings } from './tuner'
 
 const all = tunings()
 const notes = (id: string): string => all.find((t) => t.id === id)!.notes.join(' ')
@@ -60,20 +64,20 @@ describe('the reference A', () => {
 
 describe('the stored tuner settings', () => {
     it('are A 440 and the standard tuning by default', () => {
-        expect(createDefaultTuner()).toEqual({ reference: 440, tuning: 'standard' })
+        expect(createDefaultTuner()).toEqual({
+            reference: 440,
+            tuning: 'standard',
+            precision: 'normal'
+        })
     })
 
     it('keep good values, and replace each bad one by its default', () => {
-        const kept = { reference: 432, tuning: 'drop-d' }
+        const kept: TunerSettings = { reference: 432, tuning: 'drop-d', precision: 'fine' }
         expect(tunerFrom(kept)).toEqual(kept)
-        expect(tunerFrom({ reference: 1000, tuning: 'drop-d' })).toEqual({
-            reference: 440,
-            tuning: 'drop-d'
-        })
-        expect(tunerFrom({ reference: 442, tuning: 'gone' })).toEqual({
-            reference: 442,
-            tuning: 'standard'
-        })
+        expect(tunerFrom({ ...kept, reference: 1000 })).toEqual({ ...kept, reference: 440 })
+        expect(tunerFrom({ ...kept, tuning: 'gone' })).toEqual({ ...kept, tuning: 'standard' })
+        const exact = 'exact' as TunerSettings['precision']
+        expect(tunerFrom({ ...kept, precision: exact })).toEqual({ ...kept, precision: 'normal' })
     })
 })
 
@@ -120,6 +124,43 @@ describe('the strings of a tuning', () => {
     })
 })
 
+describe('what the microphone listens for', () => {
+    const strings = (id: string) => tunerStrings(id, 'letters', false)
+
+    it('goes from the lowest to the highest open string, on the reference A', () => {
+        // The ukulele's fourth string is not its lowest.
+        expect(listeningRange(strings('ukulele'), 440)).toEqual({
+            lowest: frequencyOf(60, 440),
+            highest: 440
+        })
+        for (const reference of [432, 442])
+            expect(listeningRange(strings('ukulele'), reference).highest).toBe(reference)
+    })
+
+    it('is less exact under the low E of a bass, and for Fine under the low D of a guitar', () => {
+        const weak = (id: string, precision: TunerSettings['precision']) => {
+            const { normal, fine } = weakStrings(id, strings(id), precision)
+            return [normal, fine].map((list) => list.map((s) => s.string))
+        }
+        for (const id of ['standard', 'drop-d', 'dadgad', 'whole-step-down', 'ukulele'])
+            expect([id, weak(id, 'fine')]).toEqual([id, [[], []]])
+        expect(weak('seven-string', 'normal')).toEqual([[], []])
+        expect(weak('seven-string', 'fine')).toEqual([[], [7]])
+        expect(weak('bass', 'normal')).toEqual([[], []])
+        expect(weak('bass', 'fine')).toEqual([[], [4, 3, 2, 1]])
+        // The library has no 5-string bass yet: it is marked the day it has one.
+        const five = [...strings('bass'), { string: 5, midi: 23, note: 'B' }]
+        const { normal } = weakStrings('bass', five, 'normal')
+        expect(normal.map((s) => s.string)).toEqual([5])
+    })
+
+    it('names a note as the tuning spells its own', () => {
+        expect(noteHeard(49, 'standard', 'letters')).toBe('C#')
+        expect(noteHeard(49, 'half-step-down', 'letters')).toBe('Db')
+        expect(noteHeard(50, 'standard', 'solfege')).toBe('Ré')
+    })
+})
+
 describe('the list of tunings', () => {
     it('holds every named tuning of the library once, grouped', () => {
         const listed = tuningGroups().flatMap((g) => g.tunings.map((t) => t.id))
@@ -158,6 +199,13 @@ describe('what changes from one tuning to another', () => {
         expect(tuningChange('nashville', 'standard', 'letters')).toBe(other)
         expect(tuningChange('ukulele', 'baritone-ukulele', 'letters')).toBe(other)
         expect(tuningChange('baritone-ukulele', 'ukulele', 'letters')).toBe(other)
+    })
+
+    it('says nothing when a string is 11 semitones away: the data has no answer', () => {
+        expect(notes('open-f-minor')).toBe('F2 C3 F3 Ab3 C4 F4')
+        // Nashville's low string is an E3, 11 over that F2.
+        expect(tuningChange('nashville', 'open-f-minor', 'letters')).toBeNull()
+        expect(tuningChange('open-f-minor', 'nashville', 'letters')).toBeNull()
     })
 
     it('never says to move a string by more than 5 semitones', () => {

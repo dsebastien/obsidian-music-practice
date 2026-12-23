@@ -5,6 +5,8 @@
 import { tunings } from '@dsebastien/music-notation'
 import type { Naming, PluckOptions, TuningInfo } from '@dsebastien/music-notation'
 import { t } from '../i18n/i18n'
+import { PRECISIONS } from './listening'
+import type { ListeningRange, Precision } from './listening'
 import type { MessageKey } from '../i18n/i18n'
 import { libraryLanguage } from '../i18n/library-language'
 import { noteShown } from './note-names'
@@ -15,6 +17,8 @@ export interface TunerSettings {
     reference: number
     /** The tuning last played, by the library's id: `standard`, `drop-d`. */
     tuning: string
+    /** How close "in tune" is with the microphone. */
+    precision: Precision
 }
 
 export const DEFAULT_REFERENCE = 440
@@ -26,7 +30,8 @@ export const REFERENCE_RANGE = [400, 480] as const
 
 export const createDefaultTuner = (): TunerSettings => ({
     reference: DEFAULT_REFERENCE,
-    tuning: DEFAULT_TUNING
+    tuning: DEFAULT_TUNING,
+    precision: 'normal'
 })
 
 /** A reference as typed or stored, to a tenth of a hertz; null when it isn't one in the range. */
@@ -47,7 +52,8 @@ const tuningOf = (id: string): TuningInfo | undefined =>
 /** Stored tuner settings, each bad value replaced by its default. */
 export const tunerFrom = (stored: TunerSettings): TunerSettings => ({
     reference: parseReference(stored.reference) ?? DEFAULT_REFERENCE,
-    tuning: tuningOf(stored.tuning) ? stored.tuning : DEFAULT_TUNING
+    tuning: tuningOf(stored.tuning) ? stored.tuning : DEFAULT_TUNING,
+    precision: PRECISIONS.find((precision) => precision === stored.precision) ?? 'normal'
 })
 
 /** The frequency of a note, in hertz, in equal temperament on the reference A. */
@@ -76,6 +82,54 @@ export function tunerStrings(id: string, naming: Naming, leftHanded: boolean): T
         note: noteShown(letters[i] ?? '', naming)
     }))
     return leftHanded ? strings.reverse() : strings
+}
+
+/** What the microphone listens for: the lowest and the highest open string, on the reference A. */
+export function listeningRange(strings: readonly TunerString[], reference: number): ListeningRange {
+    const pitches = strings.map((s) => s.midi)
+    return {
+        lowest: frequencyOf(Math.min(...pitches), reference),
+        highest: frequencyOf(Math.max(...pitches), reference)
+    }
+}
+
+/** Under the low E of a bass, the microphone finds the note, but not surely within 5 cents. */
+const LOWEST_EXACT = 28
+/** Under the low D of a guitar, it is not surely within 3 cents. */
+const LOWEST_FINE = 38
+
+export interface WeakStrings {
+    /** Not exact, whatever the precision. */
+    normal: TunerString[]
+    /** Not exact enough for Fine: every string of a bass, the low ones of a guitar. */
+    fine: TunerString[]
+    bass: boolean
+}
+
+/** The strings read less exactly than the tuner asks for, low to high. */
+export function weakStrings(
+    id: string,
+    strings: readonly TunerString[],
+    precision: Precision
+): WeakStrings {
+    const under = (midi: number): TunerString[] =>
+        strings.filter((s) => s.midi < midi).toSorted((a, b) => a.midi - b.midi)
+    const bass = tuningOf(id)?.instrument === 'bass'
+    return {
+        normal: under(LOWEST_EXACT),
+        fine: precision === 'fine' ? under(bass ? Infinity : LOWEST_FINE) : [],
+        bass
+    }
+}
+
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
+const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const
+
+/** A note heard, without its octave: spelled with flats in a tuning that has some. */
+export function noteHeard(midi: number, id: string, naming: Naming): string {
+    const tuning = tuningOf(id)
+    const flats = tuning ? lettersOf(tuning).some((letter) => /[b♭]$/.test(letter)) : false
+    return noteShown((flats ? FLATS : SHARPS)[((midi % 12) + 12) % 12]!, naming)
 }
 
 export interface TuningGroup {

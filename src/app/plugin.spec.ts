@@ -4,7 +4,9 @@ import { Menu } from 'obsidian'
 import type { App, PluginManifest } from 'obsidian'
 import { MusicPracticePlugin } from './plugin'
 import { DEFAULT_SETTINGS, createDefaultSettings } from './types/plugin-settings.intf'
+import type { PluginSettings } from './types/plugin-settings.intf'
 import { TunerModal } from './ui/tuner-modal'
+import type { TunerDeps } from './ui/tuner-modal'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -143,6 +145,18 @@ describe('the tuner window (#49)', () => {
         expect(second.focused).toBe(1)
     })
 
+    test('opened again by its command, it still gives the focus back to its first button', () => {
+        const { plugin, windows, button } = setUp()
+        const tune = button()
+        plugin.openTuner(fake<HTMLElement>(tune))
+        plugin.openTuner()
+        // A phone: the first one closes after its animation.
+        windows[0]!.onClose()
+        expect(tune.focused).toBe(0)
+        windows[1]!.onClose()
+        expect(tune.focused).toBe(1)
+    })
+
     test('closes when the plugin unloads', () => {
         const { plugin, did } = setUp()
         plugin.openTuner()
@@ -157,6 +171,105 @@ describe('the tuner window (#49)', () => {
             draft.playback.volume = 30
         })
         expect(did).toEqual(['open 1', '0.3'])
+    })
+
+    test('follows a sync, with the settings it brought', async () => {
+        const { plugin, did } = setUp()
+        const stored = structuredClone<PluginSettings>(plugin.settings)
+        Object.assign(stored.tuner, { reference: 442, precision: 'fine' })
+        Object.assign(plugin, { loadData: () => Promise.resolve(stored) })
+        spyOn(TunerModal.prototype, 'followSettings').mockImplementation(() => {
+            did.push(`${plugin.settings.tuner.reference} ${plugin.settings.tuner.precision}`)
+        })
+        plugin.openTuner()
+        await plugin.onExternalSettingsChange()
+        expect(did).toEqual(['open 1', '442 fine'])
+    })
+
+    /** The plugin over a stored file that takes a moment to be written and read. */
+    function setUpStored() {
+        const { plugin } = setUp()
+        const disk = { data: structuredClone<PluginSettings>(plugin.settings), fails: false }
+        Object.assign(plugin, {
+            loadData: async () => {
+                const read = structuredClone(disk.data)
+                await Bun.sleep(10)
+                return read
+            },
+            saveData: async (next: PluginSettings) => {
+                await Bun.sleep(1)
+                if (disk.fails) throw new Error('disk full')
+                disk.data = structuredClone(next)
+            }
+        })
+        return { plugin, disk }
+    }
+
+    test('a choice made in the same instant as a sync is kept, before or after it', async () => {
+        for (const syncFirst of [true, false]) {
+            const { plugin, disk } = setUpStored()
+            const sync = () => plugin.onExternalSettingsChange()
+            const choose = () =>
+                plugin.updateSettings((draft) => {
+                    draft.tuner.precision = 'fine'
+                })
+            await Promise.all(syncFirst ? [sync(), choose()] : [choose(), sync()])
+            expect(disk.data.tuner.precision).toBe('fine')
+            expect(plugin.settings.tuner.precision).toBe('fine')
+        }
+    })
+
+    test('a sync still arrives after a save that failed', async () => {
+        const { plugin, disk } = setUpStored()
+        disk.fails = true
+        const save = plugin.updateSettings((draft) => {
+            draft.tuner.precision = 'fine'
+        })
+        disk.data.tuner.reference = 442
+        const sync = plugin.onExternalSettingsChange()
+        const [saved] = await Promise.allSettled([save, sync])
+        expect(saved.status).toBe('rejected')
+        expect(plugin.settings.tuner.reference).toBe(442)
+        expect(plugin.settings.tuner.precision).toBe('normal')
+    })
+})
+
+describe('what the tuner window is given (#49)', () => {
+    afterEach(() => mock.restore())
+
+    /** The window's own parts, as the plugin made them. */
+    async function given(change: (draft: PluginSettings) => void): Promise<TunerDeps> {
+        spyOn(TunerModal.prototype, 'open').mockImplementation(() => {})
+        const plugin = Object.assign(
+            new MusicPracticePlugin(fake<App>({}), fake<PluginManifest>({})),
+            {
+                app: { workspace: { getLeavesOfType: () => [] } },
+                saveData: (): Promise<void> => Promise.resolve()
+            }
+        )
+        plugin.openTuner()
+        await plugin.updateSettings(change)
+        return Reflect.get(Reflect.get(plugin, 'tuner') as object, 'deps') as TunerDeps
+    }
+
+    test('is the volume and the guitar of Settings → Playback, read when needed', async () => {
+        const deps = await given((draft) => {
+            draft.playback.volume = 0
+            draft.playback.guitar = 'overdrive'
+        })
+        expect(deps.volume()).toBe(0)
+        expect(deps.guitar()).toBe('overdrive')
+    })
+
+    test('is a microphone that is off until it is opened', async () => {
+        const deps = await given(() => {})
+        const states: string[] = []
+        const microphone = deps.microphone(fake<Window>({ clearTimeout: () => {} }), {
+            state: (state) => states.push(state),
+            readings: () => {}
+        })
+        microphone.close()
+        expect(states).toEqual([])
     })
 })
 
