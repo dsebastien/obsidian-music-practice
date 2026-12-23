@@ -738,7 +738,9 @@ video.mp-playalong-media {
     min-height: 1lh;
 }
 
-/* From 50 cents too low to 50 cents too high, with the part that is in tune. */
+/* From 50 cents too low to 50 cents too high, with the part that is in tune. The needle has no
+   transition: up to 50 smoothed readings a second are calm already, and a transition works at each
+   frame of the screen. */
 .mp-tuner-scale {
     @apply relative overflow-hidden;
     height: 2.5rem;
@@ -759,7 +761,6 @@ video.mp-playalong-media {
     width: 4px;
     left: calc(50% - 2px + var(--mp-tuner-at, 0) * (50% - 2px));
     background: var(--text-normal);
-    transition: left 60ms linear;
 }
 
 .mp-tuner-needle.is-off {
@@ -814,12 +815,6 @@ video.mp-playalong-media {
 
 .mp-tuner-notes p {
     @apply m-0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .mp-tuner-needle {
-        transition: none;
-    }
 }
 
 .mp-tuner-reference {
