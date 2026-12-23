@@ -38,7 +38,8 @@ export function microphoneHost(answer: (readings: HostAnswer) => void): (m: Host
         switch (message.type) {
             case 'listen':
                 sampleRate = message.sampleRate
-                listener = new PitchListener(sampleRate, message.range)
+                // The room stays the same, whatever the strings.
+                listener = new PitchListener(sampleRate, message.range, listener?.room)
                 if (message.sound) {
                     message.sound.onmessage = (event: MessageEvent<Float32Array>) =>
                         hear(event.data)

@@ -85,6 +85,53 @@ describe('the pitch of a string', () => {
     })
 })
 
+describe('the pitch of a string that is hard to read', () => {
+    const played = (sound: Float32Array, id = 'standard', rate = RATE): Reading[] =>
+        notes(heard(listenerFor(id, rate), sound))
+
+    it('is found up to 4 semitones under the lowest string: a new one is that loose', () => {
+        const loose = hz(36)
+        const string = pluck({ hertz: loose, sampleRate: RATE, seconds: 0.8 })
+        const read = played(mix(noise(1.2, RATE, 0.0005), RATE, [0.4, string]))
+        expect(read.length).toBeGreaterThan(20)
+        expect(worst(read, loose)).toBeLessThan(10)
+    })
+
+    it('is not given while the noise is nearly as loud: unclear, not wrong', () => {
+        const string = pluck({ hertz: 110, sampleRate: RATE, seconds: 1.3 })
+        const all = heard(
+            listenerFor('standard'),
+            mix(noise(2.4, RATE, 0.07, 5), RATE, [1, string])
+        )
+        expect(notes(all).length).toBeGreaterThan(20)
+        expect(worst(notes(all), 110)).toBeLessThan(10)
+        expect(all.some((r) => r.state === 'unclear')).toBe(true)
+    })
+
+    it('is calm: from one reading to the next, noise moves it little', () => {
+        const string = pluck({ hertz: 110, sampleRate: RATE, seconds: 1.9 })
+        const read = played(mix(noise(2.4, RATE, 0.02, 5), RATE, [0.4, string])).slice(10)
+        const steps = read
+            .slice(1)
+            .map((r, i) => Math.abs(centsBetween(r.frequency, read[i]!.frequency)))
+        // Without the median or without the smoothing: 0.43 and 3.9 cents at least.
+        expect(steps.reduce((sum, step) => sum + step, 0) / steps.length).toBeLessThan(0.35)
+        expect(Math.max(...steps)).toBeLessThan(3)
+    })
+
+    it('is not a sound too high to hear, whatever the rate of the device', () => {
+        // Half the samples of 96 kHz twice over: 24,110 Hz would come out as 110.
+        const rate = 96_000
+        const high = Float32Array.from(
+            { length: rate },
+            (_, i) => 0.5 * Math.sin((2 * Math.PI * 24_110 * i) / rate)
+        )
+        expect(played(mix(noise(1.5, rate, 0.0002), rate, [0.5, high]), 'standard', rate)).toEqual(
+            []
+        )
+    })
+})
+
 describe('what is not a string', () => {
     it('gives no note: noise alone, silence, a steady hum', () => {
         const steady = mix(noise(2, RATE, 0.0005), RATE, [0, hum(2, RATE, 0.005)])
@@ -119,7 +166,117 @@ describe('what is not a string', () => {
     })
 })
 
+describe('a hum that starts later', () => {
+    /** It starts at 1 s, with nothing in its start that sounds like a pluck. */
+    const starts = (level: number): Float32Array =>
+        mix(noise(5, RATE, 0.0003), RATE, [1, hum(4, RATE, level)])
+
+    it('becomes the room after 2 seconds at one level, and a string is read over it', () => {
+        for (const id of ['bass', 'seven-string'])
+            for (const level of [0.002, 0.006]) {
+                const listener = listenerFor(id)
+                const read = notes(heard(listener, starts(level)))
+                expect(read.length).toBeGreaterThan(50)
+                expect(read.at(-1)!.time).toBeLessThan(3.4)
+                const string = pluck({ hertz: hz(43), sampleRate: RATE, seconds: 1 })
+                const over = mix(hum(1.5, RATE, level), RATE, [0.4, string])
+                const after = notes(heard(listener, over))
+                expect(after.length).toBeGreaterThan(30)
+                expect(worst(after, hz(43))).toBeLessThan(10)
+            }
+    })
+
+    it('is not a string plucked too softly to be heard as a pluck: that one dies away', () => {
+        // Dark and slow, so the gate opens by its level; 3 dB a second is the longest it rings.
+        for (const [id, midi] of [
+            ['standard', 40],
+            ['standard', 45],
+            ['seven-string', 35],
+            ['bass', 28],
+            ['bass', 43]
+        ] as const)
+            for (const falls of [3, 10]) {
+                const seconds = falls === 3 ? 5 : 2.5
+                const string = Float32Array.from({ length: seconds * RATE }, (_, i) => {
+                    const time = i / RATE
+                    const turn = 2 * Math.PI * hz(midi) * time
+                    const wave =
+                        Math.sin(turn) + 0.35 * Math.sin(2 * turn) + 0.2 * Math.sin(3 * turn)
+                    return 0.03 * wave * Math.min(1, time / 0.06) * 10 ** ((-falls * time) / 20)
+                })
+                const listener = listenerFor(id)
+                const read = notes(
+                    heard(listener, mix(noise(seconds + 0.5, RATE, 0.0002), RATE, [0.5, string]))
+                )
+                expect(read.at(-1)!.time).toBeGreaterThan(seconds + 0.4)
+                expect(read.length).toBeGreaterThan(seconds * 45)
+                expect(worst(read, hz(midi))).toBeLessThan(10)
+            }
+    })
+})
+
+describe('the gate', () => {
+    /** A string over a hum at -50 dB, then the hum a little louder; read as a bass. */
+    const louder = (after: number, by: number): Reading[] =>
+        notes(
+            heard(
+                listenerFor('bass'),
+                mix(
+                    noise(3.5, RATE, 0.0003),
+                    RATE,
+                    [0, hum(3.5, RATE, 0.003)],
+                    [1, pluck({ hertz: hz(45), sampleRate: RATE, seconds: 0.8 })],
+                    [after, hum(3.5 - after, RATE, by)]
+                )
+            )
+        )
+
+    it('closes after a string, on a room that is 3 dB louder by then', () => {
+        const read = louder(1.8, 0.0012)
+        expect(read.length).toBeGreaterThan(25)
+        expect(read.at(-1)!.time).toBeLessThan(2.1)
+    })
+
+    it('stays closed then, for a hum that comes 9 dB over the room', () => {
+        expect(louder(2.6, 0.0055).at(-1)!.time).toBeLessThan(2.1)
+    })
+
+    it('does not open for a sound under -65 dB, in a room as quiet as a cable', () => {
+        const string = pluck({ hertz: 110, sampleRate: RATE, seconds: 1, level: 0.0002 })
+        const sound = mix(noise(1.5, RATE, 0.000005), RATE, [0.5, string])
+        expect(notes(heard(listenerFor('standard'), sound))).toEqual([])
+    })
+})
+
 describe('a string that already rings', () => {
+    it('when the microphone starts does not hide the next plucks', () => {
+        const next = 1.5
+        const sound = mix(
+            noise(3.2, RATE, 0.0005),
+            RATE,
+            [0, pluck({ hertz: 110, sampleRate: RATE, seconds: 3.2 })],
+            [next, pluck({ hertz: hz(50), sampleRate: RATE, seconds: 1.7, seed: 2 })]
+        ).subarray(0.15 * RATE)
+        const all = notes(heard(listenerFor('standard'), sound))
+        const after = all.filter((r) => Math.abs(centsBetween(r.frequency, hz(50))) < 20)
+        expect(after.at(-1)!.time - after[0]!.time).toBeGreaterThan(1.2)
+        expect(after.length).toBeGreaterThan(55)
+    })
+
+    it('is heard anew also when the next pluck is soft', () => {
+        const second = 110 * 2 ** (30 / 1200)
+        const sound = mix(
+            noise(1.8, RATE, 0.0005),
+            RATE,
+            [0.3, pluck({ hertz: 110, sampleRate: RATE, seconds: 1.5 })],
+            [1.2, pluck({ hertz: second, sampleRate: RATE, seconds: 0.6, level: 0.03, seed: 3 })]
+        )
+        const all = heard(listenerFor('standard'), sound)
+        const after = all.filter((r) => r.time > 1.21 && r.time < 1.21 + LISTENING.attack)
+        expect(after.length).toBeGreaterThan(3)
+        expect(after.every((r) => r.state !== 'note')).toBe(true)
+    })
+
     it('is read again after a new pluck: first an attack, then the new pitch', () => {
         const [first, second] = [110, 110 * 2 ** (30 / 1200)]
         const sound = mix(
@@ -138,12 +295,13 @@ describe('a string that already rings', () => {
                 first
             )
         ).toBeLessThan(3)
+        // The old pitch has no part in the first reading.
         expect(
             worst(
-                notes(all).filter((r) => r.time > 1.45),
+                notes(all).filter((r) => r.time > 1.21),
                 second
             )
-        ).toBeLessThan(3)
+        ).toBeLessThan(5)
     })
 
     it('does not jump by an octave for a moment, but does when the new pitch stays', () => {

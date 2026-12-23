@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { Reading } from '../domain/listening'
 import { centsBetween } from '../domain/pitch.fixture'
-import { mix, noise, pluck } from '../domain/string.fixture'
+import { hum, mix, noise, pluck } from '../domain/string.fixture'
 import { microphoneHost } from './microphone-host'
 import { BLOCK, WORKLET_NAME } from './microphone-sound'
 
@@ -47,6 +47,27 @@ describe("the microphone's worker", () => {
         const after = notes(play(string(165)))
         expect(after.length).toBeGreaterThan(20)
         expect(after.every((r) => Math.abs(centsBetween(r.frequency, 165)) < 5)).toBe(true)
+    })
+
+    it('forgets the string that rang before the tone', () => {
+        const { tell, play } = setUp()
+        expect(notes(play(string(110))).length).toBeGreaterThan(20)
+        tell({ type: 'pause' })
+        tell({ type: 'resume', after: 0.3 })
+        expect(notes(play(noise(1, RATE, 0.0005)))).toEqual([])
+    })
+
+    it('keeps the room when the range changes', () => {
+        const { tell, play } = setUp()
+        const room = (seconds: number) => hum(seconds, RATE, 0.005)
+        play(room(1))
+        // A string rings while the tuning changes: the new range knows the room before it.
+        const ringing = mix(room(2), RATE, [0, pluck({ hertz: 110, sampleRate: RATE, seconds: 2 })])
+        play(ringing.subarray(0, RATE / 2))
+        tell({ type: 'listen', sampleRate: RATE, range: { lowest: 73.4, highest: 330 } })
+        expect(notes(play(ringing.subarray(RATE / 2, RATE))).length).toBeGreaterThan(15)
+        play(ringing.subarray(RATE))
+        expect(notes(play(room(1)))).toEqual([])
     })
 
     it('listens to a new range at once', () => {

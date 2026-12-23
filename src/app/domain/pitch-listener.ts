@@ -10,6 +10,8 @@ import type { Detection } from './pitch-detector'
 
 /** The detector works at about this rate, in hertz: half of what most devices record. */
 const WORKING_RATE = 24_000
+/** In dB: no room is said to be quieter. */
+const QUIETEST = -100
 
 export class PitchListener {
     private readonly detector: PitchDetector
@@ -33,8 +35,14 @@ export class PitchListener {
     private pluckedAt = -Infinity
 
     /** The level of the room, in dB; null before the first reading. */
-    private room: number | null = null
+    private roomLevel: number | null
+    /** What sounds since the start can be a string that rang already: `roomLevel` is its own. */
+    private doubt = false
     private open = false
+    /** The gate opened without a pluck: a hum does, and so does a very soft string. */
+    private crept = false
+    /** The last levels, to tell a steady sound. */
+    private levels: number[] = []
     private noteAt = -Infinity
     private jumpedAt: number | null = null
     /** The last pitches, on a logarithmic scale (1 is an octave), and the smoothed one. */
@@ -43,8 +51,11 @@ export class PitchListener {
 
     constructor(
         private readonly sampleRate: number,
-        range: ListeningRange
+        range: ListeningRange,
+        /** The level of the room, from a listener before this one. */
+        room: number | null = null
     ) {
+        this.roomLevel = room
         const { reach, window, filter, rate, pluck } = LISTENING
         const lowest = range.lowest * 2 ** (-reach / 12)
         const highest = range.highest * 2 ** (reach / 12)
@@ -64,6 +75,11 @@ export class PitchListener {
         this.bright = Biquad.highPass(pluck.above, sampleRate)
         this.hop = Math.round(sampleRate / rate)
         this.block = Math.round(pluck.block * sampleRate)
+    }
+
+    /** The level of the room, in dB; null while it is not known. */
+    get room(): number | null {
+        return this.doubt ? null : this.roomLevel
     }
 
     /** Sound in, the readings it completes out. */
@@ -99,6 +115,7 @@ export class PitchListener {
         this.at = this.filled = this.sinceReading = 0
         this.blockEnergy = this.blockCount = 0
         this.blocks = []
+        this.levels = []
         this.pluckedAt = this.noteAt = -Infinity
         this.open = false
         this.forgetPitch()
@@ -127,7 +144,7 @@ export class PitchListener {
             this.now - this.pluckedAt > apart
         ) {
             this.pluckedAt = this.now
-            this.open = true
+            if (!this.open) this.enter(this.doubt)
             this.forgetPitch()
         }
         this.blocks.push(loud)
@@ -159,16 +176,56 @@ export class PitchListener {
      * Whether the sound is a string's. The level of the room is learned only while no string
      * sounds, so a steady hum, which is a perfect tone, becomes part of the room.
      */
-    private passesGate({ level }: Detection, now: number): boolean {
-        const { gate } = LISTENING
-        const room = (this.room ??= Math.max(-100, level))
-        if (level >= room + gate.open && level > gate.lowest) this.open = true
-        const strong = this.open && level >= Math.max(gate.lowest, room + gate.stay)
+    private passesGate({ level, confidence }: Detection, now: number): boolean {
+        const { gate, steady } = LISTENING
+        if (this.roomLevel === null) {
+            this.roomLevel = Math.max(QUIETEST, level)
+            this.doubt = true
+        }
+        this.levels.push(level)
+        if (this.levels.length > steady.room * LISTENING.rate) this.levels.shift()
+        // Noise has no pitch, and a hum does not fade: that is the room, not a string.
+        if (confidence < LISTENING.confidence || this.isSteady(steady.start)) this.doubt = false
+        if (!this.open && level >= this.roomLevel + gate.open && level > gate.lowest)
+            this.enter(true)
+        if (this.open && this.crept && this.isSteady(steady.room)) {
+            this.roomLevel = level
+            this.leave()
+        }
+        const strong = this.open && level >= Math.max(gate.lowest, this.roomLevel + gate.stay)
         if (!this.open)
-            this.room = Math.max(-100, room + (level < room ? 0.2 : 0.05) * (level - room))
-        else if (!strong && now - Math.max(this.noteAt, this.pluckedAt) > gate.forget)
-            this.open = false
+            this.roomLevel = Math.max(
+                QUIETEST,
+                this.roomLevel + (level < this.roomLevel ? 0.2 : 0.05) * (level - this.roomLevel)
+            )
+        else if (!strong && now - Math.max(this.noteAt, this.pluckedAt) > gate.forget) this.leave()
         return strong
+    }
+
+    private enter(crept: boolean): void {
+        this.open = true
+        this.crept = crept
+        this.levels = []
+        // The level of a string that rang already says nothing about the room.
+        if (this.doubt) this.roomLevel = QUIETEST
+        this.doubt = false
+    }
+
+    private leave(): void {
+        this.open = false
+        this.forgetPitch()
+    }
+
+    /** Whether the level kept still for so long. The mean of each part takes the noise out. */
+    private isSteady(seconds: number): boolean {
+        const { part, decibels } = LISTENING.steady
+        const size = Math.round(part * LISTENING.rate)
+        const last = this.levels.slice(-Math.round(seconds * LISTENING.rate))
+        if (last.length < Math.round(seconds * LISTENING.rate)) return false
+        const means: number[] = []
+        for (let i = 0; i < last.length; i += size)
+            means.push(last.slice(i, i + size).reduce((sum, level) => sum + level, 0) / size)
+        return Math.max(...means) - Math.min(...means) <= decibels
     }
 
     /** The smoothed frequency, or null while it is too early to trust the pitch. */

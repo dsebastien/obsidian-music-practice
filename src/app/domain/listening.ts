@@ -50,6 +50,13 @@ export const LISTENING = {
      */
     gate: { lowest: -65, stay: 6, open: 12, forget: 0.25 },
     /**
+     * A hum keeps its level, a string dies away. A sound that opened the gate without a pluck is
+     * the room after `room` seconds within `decibels` (the mean of each `part`, in seconds). A
+     * clear pitch at the very start is it after `start` seconds: until then, it can be a string
+     * that rang already.
+     */
+    steady: { decibels: 0.5, part: 0.2, room: 2, start: 0.4 },
+    /**
      * A pluck: the sound over `above` hertz, in blocks of `block` seconds, is `ratio` times the
      * loudest of the last `blocks`, and `least` at least (of full scale). Two are `apart` seconds.
      */
@@ -70,8 +77,12 @@ export const LISTENING = {
         /** In tune: this close, in cents, for `hold` seconds. */
         limit: { normal: 5, fine: 3 },
         hold: 0.8,
-        /** Once close, the word stays until the string is this much further out. */
+        /**
+         * Once close, the word stays until the string is this much further out, in cents, or over
+         * the limit itself for `slackFor` seconds: then only a turn of the peg helps.
+         */
         slack: 1.5,
+        slackFor: 0.8,
         /** A string is out of tune again over `cents` for `seconds`: longer than an attack. */
         out: { cents: 10, seconds: 0.5 },
         /**
