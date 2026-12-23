@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, setDefaultTimeout } from 'bun:test'
 import { tunings } from '@dsebastien/music-notation'
 import { LISTENING } from './listening'
 import type { Reading } from './listening'
@@ -6,6 +6,9 @@ import { centsBetween } from './pitch.fixture'
 import { PitchListener } from './pitch-listener'
 import { buzz, hum, mix, noise, pluck } from './string.fixture'
 import { frequencyOf } from './tuner'
+
+// Seconds of sound go through the listener: a slow CI machine passed the 5 s of a spec.
+setDefaultTimeout(30_000)
 
 const RATE = 48_000
 const pitchesOf = (id: string): number[] => tunings().find((t) => t.id === id)!.pitches
@@ -51,7 +54,7 @@ describe('the pitch of a string', () => {
                 expect(Math.abs(middle[middle.length >> 1]!)).toBeLessThan(cents)
                 expect(worst(read, hz(midi))).toBeLessThan(25)
             }
-        }, 30_000)
+        })
 
     it('is the same at 44.1 and 48 kHz, and at the low rate of a headset', () => {
         for (const rate of [16_000, 44_100, 48_000, 96_000]) {
@@ -217,7 +220,7 @@ describe('a hum that starts later', () => {
                 expect(after.length).toBeGreaterThan(20)
                 expect(after.at(-1)!).toBeLessThan(2)
             }
-    }, 30_000)
+    })
 
     it('becomes the room also when it starts under a string that rings', () => {
         for (const [id, midi] of [
@@ -231,7 +234,7 @@ describe('a hum that starts later', () => {
                 expect(read.length).toBeGreaterThan(75)
                 expect(read.at(-1)!.time).toBeLessThan(9)
             }
-    }, 30_000)
+    })
 
     it('that was there from the start is the room 2 seconds after a string plucked at once', () => {
         const sound = mix(
