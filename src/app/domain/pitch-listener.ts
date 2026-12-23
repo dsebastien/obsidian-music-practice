@@ -187,12 +187,12 @@ export class PitchListener {
             this.doubt = true
         }
         this.levels.push(level)
-        if (this.levels.length > steady.room * LISTENING.rate) this.levels.shift()
+        if (this.levels.length > steady.plucked * LISTENING.rate) this.levels.shift()
         // Noise has no pitch, and a hum does not fade: that is the room, not a string.
         if (confidence < LISTENING.confidence || this.isSteady(steady.start)) this.doubt = false
         if (!this.open && level >= this.roomLevel + gate.open && level > gate.lowest)
             this.enter(true)
-        if (this.open && this.crept && this.isSteady(steady.room)) {
+        if (this.open && this.isSteady(this.crept ? steady.room : steady.plucked)) {
             this.roomLevel = level
             this.leave()
         }

@@ -24,6 +24,8 @@ export interface Pluck {
     /** How sharp the string starts, in cents; it settles in about half a second. */
     sharp?: number
     level?: number
+    /** How fast it dies away, in dB a second. */
+    falls?: number
     seed?: number
 }
 
@@ -34,6 +36,7 @@ export function pluck({
     seconds,
     sharp = 0,
     level = 0.1,
+    falls = 12.2,
     seed = 1
 }: Pluck): Float32Array {
     const random = seeded(seed)
@@ -49,7 +52,7 @@ export function pluck({
     for (let n = 1; n <= 20; n++) {
         const ratio = n * Math.sqrt((1 + stiffness * n * n) / (1 + stiffness))
         if (ratio * hertz > Math.min(sampleRate * 0.45, 8000)) break
-        const fade = Math.exp((-1.4 * (1 + 0.12 * (n - 1))) / sampleRate)
+        const fade = 10 ** (((-falls / 20) * (1 + 0.12 * (n - 1))) / sampleRate)
         const start = random() * 0.6
         let gain = Math.sin(Math.PI * n * 0.18) / n ** 1.2
         for (let i = 0; i < sound.length; i++) {
@@ -83,6 +86,24 @@ export function hum(seconds: number, sampleRate: number, level: number, hertz = 
         ),
         level
     )
+}
+
+/**
+ * An amplifier that is switched on: a hum with partials up to 3 kHz, so its start is as bright as a
+ * pluck. It comes up in `rise` seconds.
+ */
+export function buzz(
+    seconds: number,
+    sampleRate: number,
+    level: number,
+    rise = 0,
+    hertz = 50
+): Float32Array {
+    const sound = new Float32Array(Math.round(seconds * sampleRate))
+    for (let k = 1; k <= 30; k++)
+        for (let i = 0; i < sound.length; i++)
+            sound[i]! += Math.sin((4 * Math.PI * hertz * k * i) / sampleRate + 0.3 * k) / k
+    return atLevel(sound, level).map((v, i) => v * Math.min(1, i / (rise * sampleRate + 1)))
 }
 
 /** Sounds on top of the first one, each from its second on. */

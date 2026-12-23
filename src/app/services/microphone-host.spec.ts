@@ -71,6 +71,21 @@ describe("the microphone's worker", () => {
         expect(notes(play(room(1)))).toEqual([])
     })
 
+    it('does not take a string that rang from the start for the room of the new range', () => {
+        const { tell, play } = setUp()
+        const sound = mix(
+            noise(3, RATE, 0.0003),
+            RATE,
+            [0, pluck({ hertz: 110, sampleRate: RATE, seconds: 3, falls: 20 })],
+            [1.5, pluck({ hertz: 146.8, sampleRate: RATE, seconds: 1.5, level: 0.03 })]
+        ).subarray(0.1 * RATE)
+        play(sound.subarray(0, 0.2 * RATE))
+        tell({ type: 'listen', sampleRate: RATE, range: { lowest: 73.4, highest: 330 } })
+        const after = notes(play(sound.subarray(0.2 * RATE)))
+        const next = after.filter((r) => Math.abs(centsBetween(r.frequency, 146.8)) < 20)
+        expect(next.length).toBeGreaterThan(40)
+    })
+
     it('listens to a new range at once', () => {
         const { tell, play } = setUp()
         expect(notes(play(string(41.2)))).toEqual([])

@@ -136,7 +136,7 @@ Select **Turn on the microphone**, allow it if your device asks, and pluck one s
 
 It reads six-, seven- and eight-string guitars, the ukulele and the four-string bass. **Fine** is not reliable on a bass, nor on guitar strings below the low D: the window says so. A small microphone, as in a phone or a laptop, can read the lowest strings of a bass a few cents sharp. There is no five-string bass in the list of tunings yet; its low B would be read less exactly.
 
-In a noisy room, a tick can take more than one pluck, above all on a bass. If nothing happens when you play, check which microphone your system uses and its level, and come closer. A steady hum is ignored. One that starts later, for example from an amplifier you switch on, can show as a string for about two seconds. Voices and music in the room can disturb the reading.
+In a noisy room, a tick can take more than one pluck, above all on a bass. If nothing happens when you play, check which microphone your system uses and its level, and come closer. A steady hum is ignored. One that starts later, for example from an amplifier you switch on, can show as a string for about two to four seconds, or five when it starts while a string rings. Voices and music in the room can disturb the reading.
 
 The microphone was checked with computed strings only: not yet on a real instrument, nor on a real phone, tablet or computer microphone. It will not be checked on iPhone, Mac and Linux.
 

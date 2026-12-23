@@ -60,11 +60,12 @@ export const LISTENING = {
     gate: { lowest: -65, stay: 6, open: 12, forget: 0.25 },
     /**
      * A hum keeps its level, a string dies away. A sound that opened the gate without a pluck is
-     * the room after `room` seconds within `decibels` (the mean of each `part`, in seconds). A
-     * clear pitch at the very start is it after `start` seconds: until then, it can be a string
-     * that rang already.
+     * the room after `room` seconds within `decibels` (the mean of each `part`, in seconds). One
+     * that opened it with a pluck needs `plucked` seconds: a hum can start as bright as a pluck, or
+     * under a string. A clear pitch at the very start is it after `start` seconds: until then, it
+     * can be a string that rang already.
      */
-    steady: { decibels: 0.5, part: 0.2, room: 2, start: 0.4 },
+    steady: { decibels: 0.5, part: 0.2, room: 2, plucked: 4, start: 0.4 },
     /**
      * A pluck: the sound over `above` hertz, in blocks of `block` seconds, is `ratio` times the
      * loudest of the last `blocks`, and `least` at least (of full scale). Two are `apart` seconds.

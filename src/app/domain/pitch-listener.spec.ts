@@ -4,7 +4,7 @@ import { LISTENING } from './listening'
 import type { Reading } from './listening'
 import { centsBetween } from './pitch.fixture'
 import { PitchListener } from './pitch-listener'
-import { hum, mix, noise, pluck } from './string.fixture'
+import { buzz, hum, mix, noise, pluck } from './string.fixture'
 import { frequencyOf } from './tuner'
 
 const RATE = 48_000
@@ -198,8 +198,67 @@ describe('a hum that starts later', () => {
             }
     })
 
+    it('becomes the room after 4 seconds when it starts as bright as a pluck', () => {
+        for (const id of ['standard', 'seven-string', 'bass'])
+            for (const [level, rise] of [
+                [0.002, 0],
+                [0.006, 0],
+                [0.02, 0],
+                [0.02, 0.1]
+            ] as const) {
+                const listener = listenerFor(id)
+                const sound = mix(noise(7.5, RATE, 0.0003), RATE, [1, buzz(6.5, RATE, level, rise)])
+                const last = notes(heard(listener, sound)).at(-1)?.time ?? 0
+                expect([id, level, last < 5.5]).toEqual([id, level, true])
+                // It is the room now: a string is read over it, and the buzz not after it.
+                const string = pluck({ hertz: hz(43), sampleRate: RATE, seconds: 1, level: 0.2 })
+                const over = mix(buzz(3, RATE, level), RATE, [0.4, string])
+                const after = notes(heard(listener, over)).map((r) => r.time - 7.5)
+                expect(after.length).toBeGreaterThan(20)
+                expect(after.at(-1)!).toBeLessThan(2)
+            }
+    }, 30_000)
+
+    it('becomes the room also when it starts under a string that rings', () => {
+        for (const [id, midi] of [
+            ['standard', 50],
+            ['bass', 38]
+        ] as const)
+            for (const later of [buzz(9, RATE, 0.004), hum(9, RATE, 0.004)]) {
+                const string = pluck({ hertz: hz(midi), sampleRate: RATE, seconds: 4 })
+                const sound = mix(noise(11, RATE, 0.0003), RATE, [0.5, string], [2, later])
+                const read = notes(heard(listenerFor(id), sound))
+                expect(read.length).toBeGreaterThan(75)
+                expect(read.at(-1)!.time).toBeLessThan(9)
+            }
+    }, 30_000)
+
+    it('becomes the room in a room that is not quiet, where its level moves a little', () => {
+        const sound = mix(noise(5, RATE, 0.004), RATE, [1, hum(4, RATE, 0.012, 100)])
+        const read = notes(heard(listenerFor('standard'), sound))
+        expect(read.length).toBeGreaterThan(50)
+        expect(read.at(-1)!.time).toBeLessThan(3.6)
+    })
+
+    it('is not a string that rings long and even, on any instrument', () => {
+        for (const id of ['standard', 'seven-string', 'bass'])
+            for (const midi of pitchesOf(id)) {
+                const string = pluck({
+                    hertz: hz(midi),
+                    sampleRate: RATE,
+                    seconds: 7,
+                    falls: 0.2,
+                    seed: midi
+                })
+                const sound = mix(noise(7.5, RATE, 0.0003), RATE, [0.5, string])
+                const read = notes(heard(listenerFor(id), sound))
+                expect([id, midi, read.length > 325]).toEqual([id, midi, true])
+                expect(read.at(-1)!.time).toBeGreaterThan(7.4)
+            }
+    }, 60_000)
+
     it('is not a string plucked too softly to be heard as a pluck: that one dies away', () => {
-        // Dark and slow, so the gate opens by its level; 3 dB a second is the longest it rings.
+        // Dark and slow, so the gate opens by its level; half a dB a second is a very long ring.
         for (const [id, midi] of [
             ['standard', 40],
             ['standard', 45],
@@ -207,8 +266,8 @@ describe('a hum that starts later', () => {
             ['bass', 28],
             ['bass', 43]
         ] as const)
-            for (const falls of [3, 10]) {
-                const seconds = falls === 3 ? 5 : 2.5
+            for (const falls of [0.5, 3, 10]) {
+                const seconds = falls === 10 ? 2.5 : 5
                 const string = Float32Array.from({ length: seconds * RATE }, (_, i) => {
                     const time = i / RATE
                     const turn = 2 * Math.PI * hz(midi) * time
