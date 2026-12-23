@@ -421,6 +421,33 @@ describe('a string that already rings', () => {
     })
 })
 
+describe('a string that rang before a tone', () => {
+    const ringing = pluck({ hertz: hz(50), sampleRate: RATE, seconds: 6, seed: 3 })
+    const cut = Math.round(2.5 * RATE)
+    /** A D string that rings, a tone, then the rest of its sound with what comes after. */
+    function afterTone(rest: Float32Array): Reading[] {
+        const listener = listenerFor('standard')
+        heard(listener, noise(1, RATE, 0.001))
+        heard(listener, ringing.subarray(0, 2 * RATE))
+        listener.clear()
+        return heard(listener, rest)
+    }
+
+    it('is read again, but not as plucked', () => {
+        const read = afterTone(ringing.subarray(cut))
+        expect(notes(read).length).toBeGreaterThan(20)
+        expect(read.some((r) => r.state === 'attack')).toBe(false)
+    })
+
+    it('is plucked once it is', () => {
+        const again = pluck({ hertz: hz(50), sampleRate: RATE, seconds: 1, seed: 4 })
+        const rest = mix(ringing.subarray(cut, cut + 2 * RATE), RATE, [1, again])
+        const plucked = afterTone(rest).filter((r) => r.state === 'attack')
+        expect(plucked.length).toBeGreaterThan(0)
+        expect(plucked[0]!.time).toBeGreaterThan(3.9)
+    })
+})
+
 describe('a listener that starts again', () => {
     it('forgets the sound but not the level of the room', () => {
         const listener = listenerFor('bass')

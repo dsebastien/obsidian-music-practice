@@ -41,6 +41,8 @@ export class PitchListener {
     /** How much of a pitch the room itself has: noise has little, a hum a lot. */
     private roomPitch: number | null = null
     private open = false
+    /** Since a tone, until a silence, a pluck or a note: what sounds can have rung before it. */
+    private rang = false
     /** The gate opened without a pluck: a hum does, and so does a very soft string. */
     private crept = false
     /** The last levels, to tell a steady sound. */
@@ -120,6 +122,7 @@ export class PitchListener {
         this.levels = []
         this.pluckedAt = this.noteAt = -Infinity
         this.open = false
+        this.rang = true
         this.forgetPitch()
     }
 
@@ -146,6 +149,7 @@ export class PitchListener {
             this.now - this.pluckedAt > apart
         ) {
             this.pluckedAt = this.now
+            this.rang = false
             if (!this.open) this.enter(this.doubt)
             this.forgetPitch()
         }
@@ -167,13 +171,17 @@ export class PitchListener {
             level: heard.level,
             state
         })
+        if (!strong) this.rang = false
         if (!strong || heard.confidence < least) {
             if (now - this.noteAt > gate.forget) this.forgetPitch()
             return reading(strong ? 'unclear' : 'quiet')
         }
         if (now - this.pluckedAt < attack) return reading('attack')
         const frequency = this.settle(Math.log2(heard.frequency), now)
-        return frequency === null ? reading('attack') : reading('note', frequency)
+        // An `attack` counts as a pluck: a string that rang before the tone had none.
+        if (frequency === null) return reading(this.rang ? 'unclear' : 'attack')
+        this.rang = false
+        return reading('note', frequency)
     }
 
     /**
