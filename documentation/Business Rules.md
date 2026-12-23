@@ -231,7 +231,7 @@ This document defines the core business rules. These rules MUST be respected in 
 - A tone of the tuner is never read: the microphone drops the sound while it plays and 300 ms after. Turning the microphone on stops a tone.
 - Each problem has its own words. "In use" is only what the device says when it is asked for the microphone; a worklet that does not load says so. A control that goes away with the focus gives it to the microphone's button.
 - Closing gives everything back (tracks, worklet, worker, context, URLs, timer), also in the middle of a start. Each opening is a session; a late answer to an old one is given back at once.
-- The last value stays 1 s in grey, then goes. It stays readable: at least 4.5:1 for text, 3:1 for the needle. A screen reader hears the string and the word once they stayed 1 s (a tick at once), and again when the word or the string changes; a new pluck speaks again, also the same word. The word and a shape carry the state, not the color alone.
+- The last value stays 1 s in grey, then goes. It stays readable: at least 4.5:1 for text, 3:1 for the needle. A screen reader hears the string and the word once they stayed 1 s (a tick at once), and again when the word or the string changes; a new pluck speaks again, also the same word. The word and a shape carry the state, not the color alone. A string that is in tune has a tick on its button (the words are too wide for a narrow one) and "In tune" in the button's name.
 
 ## Translations (#112, #50)
 

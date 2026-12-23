@@ -587,9 +587,15 @@ describe('the tuner with the microphone (#49)', () => {
         listen()
         expect(says('mp-tuner-next')).toBe('Next: E (string 6)')
         hear(40, 0, 1.1)
-        expect(strings()[0]!.text).toBe('E String 6In tune')
+        expect(strings()[0]!.text).toBe('E String 6✓ In tune')
         expect(strings()[0]!.classes.has('is-done')).toBe(true)
         expect(strings()[0]!.classes.has('is-heard')).toBe(true)
+        // The tick is for the eye, the words are for the name of the button.
+        const parts = strings()[0]!.children.slice(-2)
+        expect(parts.map((e) => [e.cls, e.text, e.attrs['aria-hidden']])).toEqual([
+            ['mp-tuner-tick', '✓', 'true'],
+            ['mp-sr-only', ' In tune', undefined]
+        ])
         expect(says('mp-tuner-next')).toBe('Next: A (string 5)')
         for (const midi of [45, 50, 55, 59, 64]) hear(midi, 0, 1.1)
         expect(says('mp-tuner-next')).toBe('All the strings are in tune.')
@@ -612,7 +618,7 @@ describe('the tuner with the microphone (#49)', () => {
         expect(strings()[3]!.text).toBe('D String 3')
         hear(0, 0, 0.1, 'attack')
         hear(50, 0, 1.1)
-        expect(strings()[3]!.text).toBe('D String 3In tune')
+        expect(strings()[3]!.text).toBe('D String 3✓ In tune')
     })
 
     it('starts the ticks again with another tuning, and listens to its strings', () => {
@@ -644,12 +650,12 @@ describe('the tuner with the microphone (#49)', () => {
         // In tune, it is freed by the next pluck: its button shows it, and its tick stays.
         press('D String 4')
         hear(50, 0, 1)
-        expect(pressed()).toContain('D String 4In tune')
+        expect(pressed()).toContain('D String 4✓ In tune')
         hear(0, 0, 0.1, 'attack')
-        expect(pressed()).not.toContain('D String 4In tune')
+        expect(pressed()).not.toContain('D String 4✓ In tune')
         hear(45, -20, 1)
         expect(says('mp-tuner-title')).toBe('A (string 5)')
-        expect(root.text).toContain('D String 4In tune')
+        expect(root.text).toContain('D String 4✓ In tune')
         // No tone: with the microphone on, a string's button is for the tuner.
         expect(heard.filter((h) => h.startsWith('play'))).toEqual([])
     })
@@ -724,7 +730,7 @@ describe('the tuner with the microphone (#49)', () => {
             expect(asked).toEqual([range])
             listen()
             hear(40, 0, 1.1, 'note', reference)
-            expect(strings()[0]!.text).toBe('E String 6In tune')
+            expect(strings()[0]!.text).toBe('E String 6✓ In tune')
             // The same note on 440 Hz is 32 cents too high, or 8 too low.
             hear(45, 0, 1.1)
             expect(says('mp-tuner-word')).toBe(reference === 432 ? '►Too high' : '◄Too low')
@@ -747,7 +753,7 @@ describe('the tuner with the microphone (#49)', () => {
         hear(45, 0, 0.5)
         expect(says('mp-tuner-word')).toBe('►Too high')
         hear(45, 0, 1.1, 'note', 432)
-        expect(strings()[1]!.text).toBe('A String 5In tune')
+        expect(strings()[1]!.text).toBe('A String 5✓ In tune')
         set('input', '442')
         draw()
         expect(asked.at(-1)).toBe('range 83 331')

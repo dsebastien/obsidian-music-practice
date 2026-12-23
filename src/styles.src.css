@@ -680,7 +680,7 @@ video.mp-playalong-media {
 }
 
 .mp-tuner-string.mp-tuner-string {
-    @apply flex h-auto flex-col items-center justify-center gap-0.5 px-1 py-2;
+    @apply relative flex h-auto flex-col items-center justify-center gap-0.5 px-1 py-2;
     min-height: 4rem;
     border-radius: var(--radius-m);
 }
@@ -799,16 +799,12 @@ video.mp-playalong-media {
     outline-style: solid;
 }
 
-.mp-tuner-done {
-    @apply text-xs font-semibold;
+.mp-tuner-tick {
+    @apply text-base leading-tight font-semibold;
 }
 
-.is-listening .mp-tuner-done {
+.is-listening .mp-tuner-tick {
     min-height: 1lh;
-}
-
-.mp-tuner-done:not(:empty)::before {
-    content: '✓ ';
 }
 
 .mp-tuner-notes {

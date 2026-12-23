@@ -65,7 +65,7 @@ export class TunerModal extends Modal {
     private soundEl: HTMLElement | null = null
     private readonly buttons = new Map<
         number,
-        { string: TunerString; button: HTMLButtonElement; done: HTMLElement }
+        { string: TunerString; button: HTMLButtonElement; tick: HTMLElement; word: HTMLElement }
     >()
 
     constructor(
@@ -230,12 +230,17 @@ export class TunerModal extends Modal {
                 cls: 'mp-tuner-number',
                 text: t('tuner.stringNumber', { string })
             })
-            const done = button.createSpan({ cls: 'mp-tuner-done' })
+            // The words are wider than a narrow button: they are in its name only.
+            const tick = button.createSpan({
+                cls: 'mp-tuner-tick',
+                attr: { 'aria-hidden': 'true' }
+            })
+            const word = button.createSpan({ cls: 'mp-sr-only' })
             button.addEventListener('click', () => {
                 if (this.listening?.listening) this.keepTo(string)
                 else this.toggle(string, midi)
             })
-            this.buttons.set(string, { string: open, button, done })
+            this.buttons.set(string, { string: open, button, tick, word })
         }
     }
 
@@ -288,14 +293,16 @@ export class TunerModal extends Modal {
     /** What each string's button shows: on, or with the microphone kept to, heard and done. */
     private mark(): void {
         const listening = this.listening?.listening ? this.listening : null
-        for (const { string, button, done } of this.buttons.values()) {
+        for (const { string, button, tick, word } of this.buttons.values()) {
             const mark = listening?.markOf(string)
             const pressed = mark ? mark.locked : string.string === this.sounding
             button.setAttribute('aria-pressed', String(pressed))
             button.toggleClass('is-heard', mark?.heard ?? false)
             button.toggleClass('is-done', mark?.tuned ?? false)
-            const text = mark?.tuned ? t('tuner.word.inTune') : ''
-            if (done.textContent !== text) done.setText(text)
+            const text = mark?.tuned ? ` ${t('tuner.word.inTune')}` : ''
+            if (word.textContent === text) continue
+            word.setText(text)
+            tick.setText(text ? '✓' : '')
         }
     }
 
