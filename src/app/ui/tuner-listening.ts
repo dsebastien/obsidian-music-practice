@@ -26,7 +26,8 @@ export interface TunerListeningDeps {
     tuning: () => string
     /** The reference A, in hertz. */
     reference: () => number
-    precision: () => Precision
+    /** The precision at the start; later ones come through `changePrecision`. */
+    precision: Precision
     savePrecision: (precision: Precision) => void
     /** Plays this string, or stops the one that plays. */
     hear: (string: TunerString) => void
@@ -82,6 +83,8 @@ interface Display {
     next: HTMLElement
     hear: HTMLButtonElement
     notes: HTMLElement
+    /** Shows which precision is on: its button, and the zone of the scale. */
+    showPrecision: () => void
 }
 
 /**
@@ -100,6 +103,7 @@ export class TunerListening {
     private display: Display | null = null
     private state: MicrophoneState = 'off'
     private strings: TunerString[] = []
+    private precision: Precision
     private check: TuningCheck
     private playing: number | null = null
     private frame: number | null = null
@@ -111,6 +115,7 @@ export class TunerListening {
         private readonly deps: TunerListeningDeps
     ) {
         this.win = parent.win
+        this.precision = deps.precision
         const root = parent.createDiv({
             cls: 'mp-tuner-listen',
             attr: { 'role': 'group', 'aria-label': t('tuner.mic') }
@@ -168,6 +173,16 @@ export class TunerListening {
         this.check.lock(kept)
     }
 
+    /** Normal or Fine, from its button or from a sync. */
+    changePrecision(precision: Precision): void {
+        if (precision === this.precision) return
+        this.precision = precision
+        this.check.setPrecision(precision)
+        this.display?.showPrecision()
+        this.renderNotes()
+        this.queue()
+    }
+
     private startAgain(): void {
         this.check = this.newCheck()
         this.microphone.setRange(this.range)
@@ -190,7 +205,7 @@ export class TunerListening {
     private newCheck(): TuningCheck {
         // The thickest string first, whatever the hand.
         this.strings = tunerStrings(this.deps.tuning(), this.deps.naming(), false)
-        return new TuningCheck(this.strings, this.deps.precision(), this.deps.reference())
+        return new TuningCheck(this.strings, this.precision, this.deps.reference())
     }
 
     private toggle(): void {
@@ -277,10 +292,6 @@ export class TunerListening {
         const title = root.createDiv({ cls: 'mp-tuner-title' })
         const heard = root.createDiv({ cls: 'mp-tuner-heard' })
         const scale = root.createDiv({ cls: 'mp-tuner-scale', attr: { 'aria-hidden': 'true' } })
-        scale.style.setProperty(
-            '--mp-tuner-zone',
-            `${(LISTENING.tuner.limit[this.deps.precision()] / LISTENING.tuner.needle) * 50}%`
-        )
         scale.createDiv({ cls: 'mp-tuner-zone' })
         const needle = scale.createDiv({ cls: 'mp-tuner-needle' })
         const line = root.createDiv({ cls: 'mp-tuner-word' })
@@ -301,25 +312,21 @@ export class TunerListening {
                 }),
                 attr: { type: 'button' }
             })
-            button.addEventListener('click', () => choose(precision))
+            button.addEventListener('click', () => {
+                this.changePrecision(precision)
+                this.deps.savePrecision(precision)
+            })
             return { precision, button }
         })
-        const press = (chosen: Precision): void => {
+        const showPrecision = (): void => {
             for (const { precision, button } of buttons)
-                button.setAttribute('aria-pressed', String(precision === chosen))
+                button.setAttribute('aria-pressed', String(precision === this.precision))
             scale.style.setProperty(
                 '--mp-tuner-zone',
-                `${(LISTENING.tuner.limit[chosen] / LISTENING.tuner.needle) * 50}%`
+                `${(LISTENING.tuner.limit[this.precision] / LISTENING.tuner.needle) * 50}%`
             )
         }
-        const choose = (precision: Precision): void => {
-            press(precision)
-            this.check.setPrecision(precision)
-            this.deps.savePrecision(precision)
-            this.renderNotes(precision)
-            this.queue()
-        }
-        press(this.deps.precision())
+        showPrecision()
 
         const hearRow = root.createDiv({ cls: 'mp-tuner-choices' })
         const hear = hearRow.createEl('button', { attr: { type: 'button' } })
@@ -328,15 +335,15 @@ export class TunerListening {
             if (string) this.deps.hear(string)
         })
         const notes = root.createDiv({ cls: 'mp-tuner-notes' })
-        return { root, title, heard, needle, shape, word, advice, next, hear, notes }
+        return { root, title, heard, needle, shape, word, advice, next, hear, notes, showPrecision }
     }
 
     /** What to know about this tuning and this precision: one short line each. */
-    private renderNotes(precision = this.deps.precision()): void {
+    private renderNotes(): void {
         const el = this.display?.notes
         if (!el) return
         el.empty()
-        const weak = weakStrings(this.deps.tuning(), this.strings, precision)
+        const weak = weakStrings(this.deps.tuning(), this.strings, this.precision)
         const names = (strings: TunerString[]): string =>
             strings.map((s) => this.nameOf(s)).join(', ')
         if (weak.normal.length)

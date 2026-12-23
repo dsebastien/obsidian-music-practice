@@ -50,6 +50,11 @@ export class TunerModal extends Modal {
     /** The tuning on its way to the settings: the instrument has it already. */
     private saving: string | null = null
     private reference: number
+    /** Saves on their way: until they are stored, the settings have the value before. */
+    private saves = 0
+    /** The settings changed from outside in that time. */
+    private follows = false
+    private showReference: (() => void) | null = null
     /** The number of the string that sounds; null when none does. */
     private sounding: number | null = null
     private tone: ReturnType<TunerDeps['tone']> | null = null
@@ -101,6 +106,7 @@ export class TunerModal extends Modal {
         this.listening = null
         this.tone?.destroy()
         this.tone = null
+        this.showReference = null
         this.buttons.clear()
         this.contentEl.empty()
         if (this.closed() && this.opener?.isConnected) this.opener.focus()
@@ -112,6 +118,28 @@ export class TunerModal extends Modal {
         this.showSilent(volume)
         // The string that was on in silence is heard now.
         if (this.sounding !== null && volume > 0) this.keepTuning()
+    }
+
+    /**
+     * A sync changed the settings while the tuner is open: the reference A and the precision count
+     * at once. The tuning shown stays, as the one the instrument has is always read.
+     */
+    followSettings(): void {
+        this.follows = this.saves > 0
+        if (this.follows || !this.tone) return
+        const { reference, precision } = this.deps.settings()
+        if (reference !== this.reference) this.takeReference(reference)
+        this.listening?.changePrecision(precision)
+    }
+
+    private async save(change: Partial<TunerSettings>): Promise<void> {
+        this.saves++
+        try {
+            await this.deps.save(change)
+        } finally {
+            this.saves--
+            if (this.follows) this.followSettings()
+        }
     }
 
     /** A string that is on with the volume at 0 says so, in place of silence. */
@@ -148,14 +176,14 @@ export class TunerModal extends Modal {
     }
 
     private renderListening(root: HTMLElement): void {
-        const { microphone, naming, settings, save } = this.deps
+        const { microphone, naming, settings } = this.deps
         this.listening = new TunerListening(root, {
             microphone,
             naming,
             tuning: () => this.tuning,
             reference: () => this.reference,
-            precision: () => settings().precision,
-            savePrecision: (precision) => void save({ precision }),
+            precision: settings().precision,
+            savePrecision: (precision) => void this.save({ precision }),
             hear: ({ string, midi }) => this.toggle(string, midi),
             switched: (listening) => {
                 this.stop()
@@ -239,7 +267,7 @@ export class TunerModal extends Modal {
         const { tuning } = this
         if (this.instrument === tuning) return
         this.saving = tuning
-        void this.deps.save({ tuning }).finally(() => {
+        void this.save({ tuning }).finally(() => {
             if (this.saving === tuning) this.saving = null
         })
     }
@@ -306,23 +334,30 @@ export class TunerModal extends Modal {
         const problem = section.createDiv({ cls: 'mp-tuner-problem', attr: { role: 'status' } })
 
         const show = (): void => {
+            problem.setText('')
             input.value = String(this.reference)
             for (const { hertz, button } of presets)
                 button.setAttribute('aria-pressed', String(hertz === this.reference))
         }
         const choose = (value: unknown): void => {
             const reference = parseReference(value)
-            problem.setText(reference === null ? t('tuner.reference.invalid', { min, max }) : '')
-            if (reference !== null && reference !== this.reference) {
-                this.reference = reference
-                this.tone?.setReference(reference)
-                this.listening?.changeReference()
-                void this.deps.save({ reference })
-            }
             // A refused value gives way to the one in use.
             show()
+            if (reference === null) problem.setText(t('tuner.reference.invalid', { min, max }))
+            else if (reference !== this.reference) {
+                this.takeReference(reference)
+                void this.save({ reference })
+            }
         }
         input.addEventListener('change', () => choose(input.value))
+        this.showReference = show
         show()
+    }
+
+    private takeReference(reference: number): void {
+        this.reference = reference
+        this.tone?.setReference(reference)
+        this.listening?.changeReference()
+        this.showReference?.()
     }
 }

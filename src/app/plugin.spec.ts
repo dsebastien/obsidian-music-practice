@@ -172,6 +172,19 @@ describe('the tuner window (#49)', () => {
         })
         expect(did).toEqual(['open 1', '0.3'])
     })
+
+    test('follows a sync, with the settings it brought', async () => {
+        const { plugin, did } = setUp()
+        const stored = structuredClone<PluginSettings>(plugin.settings)
+        Object.assign(stored.tuner, { reference: 442, precision: 'fine' })
+        Object.assign(plugin, { loadData: () => Promise.resolve(stored) })
+        spyOn(TunerModal.prototype, 'followSettings').mockImplementation(() => {
+            did.push(`${plugin.settings.tuner.reference} ${plugin.settings.tuner.precision}`)
+        })
+        plugin.openTuner()
+        await plugin.onExternalSettingsChange()
+        expect(did).toEqual(['open 1', '442 fine'])
+    })
 })
 
 describe('what the tuner window is given (#49)', () => {

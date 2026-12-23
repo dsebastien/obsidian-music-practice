@@ -118,6 +118,8 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
     let settings: TunerSettings = { ...createDefaultTuner(), ...given }
     const heard: string[] = []
     const saved: Partial<TunerSettings>[] = []
+    /** With `slow`, a save waits for `store`: the settings have the old value until then. */
+    const disk = { slow: false, store: () => {} }
     const opener = new El('button')
     const sound = { volume: 0.8, guitar: 'steel' as GuitarSound, broken: false, newer: false }
     let closed = 0
@@ -132,8 +134,9 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
             settings: () => settings,
             save: (change) => {
                 saved.push(change)
-                settings = { ...settings, ...change }
-                return Promise.resolve()
+                const store = () => void (settings = { ...settings, ...change })
+                if (!disk.slow) return Promise.resolve(store())
+                return new Promise((done) => (disk.store = () => done(store())))
             },
             naming: () => 'letters',
             leftHanded: () => left,
@@ -224,6 +227,7 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
         root,
         heard,
         saved,
+        disk,
         opener,
         sound,
         strings,
@@ -753,6 +757,100 @@ describe('the tuner with the microphone (#49)', () => {
         off.press('442 Hz')
         off.press(ON)
         expect(off.asked.at(-1)).toBe('open 83 331')
+    })
+
+    it('follows a sync of the reference A at once: the tones, the field, the microphone', () => {
+        const { asked, press, listen, hear, strings, pressed, draw, input, heard, says, ...rest } =
+            setUp()
+        const { sync, modal, saved, set } = rest
+        listen()
+        hear(40, 0, 1.1)
+        press('A String 5')
+        set('input', '500')
+        heard.length = 0
+        sync({ reference: 432 })
+        modal.followSettings()
+        draw()
+        expect(heard).toEqual(['reference 432'])
+        expect(input()).toBe('432')
+        expect(says('mp-tuner-problem')).toBe('')
+        expect(asked.at(-1)).toBe('range 81 324')
+        expect(strings().every((s) => !s.classes.has('is-done'))).toBe(true)
+        expect(pressed()).toEqual(['Normal (5 cents)', 'A String 5', '432 Hz'])
+        hear(45, 0, 1.1, 'note', 432)
+        expect(strings()[1]!.classes.has('is-done')).toBe(true)
+        // Another setting: the ticks, and what is being typed, stay.
+        asked.length = heard.length = 0
+        set('input', '500')
+        modal.followSettings()
+        expect([asked, heard, says('mp-tuner-problem') !== '']).toEqual([[], [], true])
+        expect(strings()[1]!.classes.has('is-done')).toBe(true)
+        expect(saved).toEqual([])
+    })
+
+    it('follows a sync of the precision at once: the button, the zone, the notes, the check', async () => {
+        const { listen, hear, strings, pressed, draw, says, sync, modal, saved, root, set, state } =
+            setUp({ tuning: 'seven-string' })
+        const zone = (): string | undefined =>
+            root.all((e) => e.cls === 'mp-tuner-scale')[0]!.attrs['--mp-tuner-zone']
+        const follow = async (precision: 'normal' | 'fine'): Promise<void> => {
+            // The tuning of the first tick is stored by then.
+            await new Promise((done) => setTimeout(done, 0))
+            sync({ precision })
+            modal.followSettings()
+            draw()
+        }
+        listen()
+        hear(45, 4, 1.1)
+        expect(strings()[2]!.classes.has('is-done')).toBe(true)
+        await follow('fine')
+        expect(pressed()).toContain('Fine (3 cents)')
+        expect(pressed()).not.toContain('Normal (5 cents)')
+        expect(zone()).toBe('3%')
+        expect(says('mp-tuner-notes')).toBe('Fine is not reliable on B (string 7).')
+        expect(strings()[2]!.classes.has('is-done')).toBe(false)
+        hear(45, 4, 1.2)
+        expect(says('mp-tuner-word')).toBe('►Too high')
+        // Still so with other strings.
+        set('select', 'standard')
+        hear(45, 4, 1.2)
+        expect(says('mp-tuner-word')).toBe('►Too high')
+        await follow('normal')
+        expect(zone()).toBe('5%')
+        hear(45, 4, 1.2)
+        expect(says('mp-tuner-word')).toBe('✓In tune')
+        // Off, the next start has it.
+        state('off', null)
+        await follow('fine')
+        listen()
+        expect(pressed()).toContain('Fine (3 cents)')
+        hear(45, 4, 1.2)
+        expect(says('mp-tuner-word')).toBe('►Too high')
+        expect(saved.filter((change) => change.precision)).toEqual([])
+    })
+
+    it('keeps your choice while it is on its way to the settings', async () => {
+        const { listen, hear, press, pressed, disk, modal, sync, says, set, input } = setUp()
+        listen()
+        disk.slow = true
+        press('Fine (3 cents)')
+        // The settings still say Normal: the button and the check do not.
+        set('select', 'drop-d')
+        hear(45, 4, 1.2)
+        expect(says('mp-tuner-word')).toBe('►Too high')
+        // A sync in between is followed after it.
+        sync({ reference: 442 })
+        modal.followSettings()
+        expect(pressed()).toContain('Fine (3 cents)')
+        expect(input()).toBe('440')
+        disk.store()
+        await new Promise((done) => setTimeout(done, 0))
+        expect(pressed()).toContain('Fine (3 cents)')
+        expect(input()).toBe('442')
+        // Closed, it follows nothing.
+        modal.onClose()
+        sync({ reference: 432 })
+        expect(() => modal.followSettings()).not.toThrow()
     })
 
     it('draws only when something changed, once a frame, and not when it is closed', () => {

@@ -1271,6 +1271,7 @@ export class MusicPracticePlugin extends Plugin {
         // A volume changed on another device: heard at once too (#95).
         const volume = volumeChange(playback, this.settings.playback)
         if (volume !== null) this.applyVolume(volume)
+        this.tuner?.followSettings()
         this.refreshPanels()
         this.renderTimer()
     }
