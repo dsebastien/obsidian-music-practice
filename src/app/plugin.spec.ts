@@ -185,6 +185,53 @@ describe('the tuner window (#49)', () => {
         await plugin.onExternalSettingsChange()
         expect(did).toEqual(['open 1', '442 fine'])
     })
+
+    /** The plugin over a stored file that takes a moment to be written and read. */
+    function setUpStored() {
+        const { plugin } = setUp()
+        const disk = { data: structuredClone<PluginSettings>(plugin.settings), fails: false }
+        Object.assign(plugin, {
+            loadData: async () => {
+                const read = structuredClone(disk.data)
+                await Bun.sleep(10)
+                return read
+            },
+            saveData: async (next: PluginSettings) => {
+                await Bun.sleep(1)
+                if (disk.fails) throw new Error('disk full')
+                disk.data = structuredClone(next)
+            }
+        })
+        return { plugin, disk }
+    }
+
+    test('a choice made in the same instant as a sync is kept, before or after it', async () => {
+        for (const syncFirst of [true, false]) {
+            const { plugin, disk } = setUpStored()
+            const sync = () => plugin.onExternalSettingsChange()
+            const choose = () =>
+                plugin.updateSettings((draft) => {
+                    draft.tuner.precision = 'fine'
+                })
+            await Promise.all(syncFirst ? [sync(), choose()] : [choose(), sync()])
+            expect(disk.data.tuner.precision).toBe('fine')
+            expect(plugin.settings.tuner.precision).toBe('fine')
+        }
+    })
+
+    test('a sync still arrives after a save that failed', async () => {
+        const { plugin, disk } = setUpStored()
+        disk.fails = true
+        const save = plugin.updateSettings((draft) => {
+            draft.tuner.precision = 'fine'
+        })
+        disk.data.tuner.reference = 442
+        const sync = plugin.onExternalSettingsChange()
+        const [saved] = await Promise.allSettled([save, sync])
+        expect(saved.status).toBe('rejected')
+        expect(plugin.settings.tuner.reference).toBe(442)
+        expect(plugin.settings.tuner.precision).toBe('normal')
+    })
 })
 
 describe('what the tuner window is given (#49)', () => {

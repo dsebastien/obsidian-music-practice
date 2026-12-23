@@ -1245,7 +1245,14 @@ export class MusicPracticePlugin extends Plugin {
     }
 
     /** Another device (sync) changed data.json: reload, so a save here never wipes its changes. */
-    override async onExternalSettingsChange(): Promise<void> {
+    override onExternalSettingsChange(): Promise<void> {
+        // In the line of the writes: a choice made in the same instant is neither lost nor undone.
+        const p = this.settingsWriteChain.then(() => this.takeStoredSettings())
+        this.settingsWriteChain = p.catch(() => {})
+        return p
+    }
+
+    private async takeStoredSettings(): Promise<void> {
         const notation = JSON.stringify(this.settings.notation)
         const playAlong = this.settings.playAlong.enabled
         const layout = JSON.stringify(this.settings.notationLayout)
