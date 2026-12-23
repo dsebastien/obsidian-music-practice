@@ -122,7 +122,7 @@ Closing the window stops the sound and turns the microphone off.
 
 ### With the microphone
 
-Select **Turn on the microphone**, allow it if your device asks, and pluck one string. The window never asks for the microphone before you select that button, and the rest of the tuner works without it. No sound leaves your device, and nothing is recorded or stored.
+Stop any music that plays on loudspeakers first, also a tab, a play-along or the metronome: the tuner pauses nothing, and the microphone hears it. Select **Turn on the microphone**, allow it if your device asks, and pluck one string. The window never asks for the microphone before you select that button, and the rest of the tuner works without it. No sound leaves your device, and nothing is recorded or stored.
 
 1. The tuner names the string and the note it hears. The needle shows how far you are, from 50 cents too low on the left to 50 cents too high on the right.
 2. The word says what to do: **Too low** (tighten the string), **Too high** (loosen it), **Almost** (close: let it ring, and if it stays a little out, the word tells you which way after a second), then **In tune** once the string stayed there for 0.8 seconds. If the sound dies before that, pluck the string again.
