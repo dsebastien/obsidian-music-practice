@@ -177,6 +177,23 @@ describe('the string and its distance', () => {
         expect(check.lockedString).toBe(6)
     })
 
+    it('is freed by its own tick only, and by a pluck only', () => {
+        const { check, play, rest } = checking()
+        check.lock(6)
+        play(40, 0, 1)
+        // The next one selected while the first still rings: its own tick is still to come.
+        check.lock(5)
+        rest(0.1, 'attack')
+        play(45, -300, 0.5)
+        expect(check.lockedString).toBe(5)
+        play(45, 0, 1)
+        rest(0.3, 'unclear')
+        rest(0.3)
+        expect(check.lockedString).toBe(5)
+        rest(0.1, 'attack')
+        expect(check.lockedString).toBeNull()
+    })
+
     it('is freed by hand at any time, also after its tick', () => {
         const { check, play, ticks } = checking()
         check.lock(6)
@@ -293,6 +310,15 @@ describe('the word', () => {
             }
             expect(ticks()).toEqual([])
         }
+    })
+
+    it('gives a string that sounds again after a silence its whole second', () => {
+        const { play, rest } = checking()
+        play(45, -4, 0.3)
+        expect(play(45, -6, 0.7)).toEqual(['almost'])
+        rest(0.4)
+        expect(play(45, -6, 0.7)).toEqual(['almost'])
+        expect(play(45, -6, 0.4)).toEqual(['almost', 'low'])
     })
 
     it('says the direction too when a string that was in tune drifts out and stays there', () => {
@@ -423,6 +449,61 @@ describe('the ticks', () => {
         }
     })
 
+    it('ask for a lock only once the other string of the same note has its own', () => {
+        const { check, play } = checking('open-d5')
+        play(38, 0, 1)
+        play(45, 0, 1)
+        expect([check.next, check.twin]).toEqual([4, null])
+        play(50, 0, 1)
+        expect([check.next, check.twin]).toEqual([3, 4])
+    })
+
+    it('are not given to a twin for the sound of the other one: it needs its own pluck', () => {
+        for (const [first, second] of [
+            [4, 3],
+            [3, 4]
+        ] as const) {
+            const { check, play, rest, ticks } = checking('open-d5')
+            if (first === 3) check.lock(3)
+            play(50, 0, 1)
+            expect(ticks()).toEqual([first])
+            check.lock(second)
+            // It still rings, then moves a little: the word follows it, the tick does not.
+            expect(play(50, 0, 3)).toEqual([null, 'almost'])
+            rest(0.2, 'unclear')
+            expect(play(50, 4, 1)).toEqual(['almost'])
+            expect(play(50, -8, 1.1).at(-1)).toBe('low')
+            expect(ticks()).toEqual([first])
+            rest(0.1, 'attack')
+            play(50, 0, 1)
+            expect(ticks().toSorted()).toEqual([3, 4])
+        }
+    })
+
+    it('are not given to a twin when a string with a tick is plucked again, then the twin locked', () => {
+        const { check, play, rest, ticks } = checking('open-d5')
+        play(50, 0, 1)
+        rest(0.1, 'attack')
+        play(50, 0, 0.3)
+        check.lock(3)
+        play(50, 0, 2)
+        expect(ticks()).toEqual([4])
+    })
+
+    it('are not taken from a twin for the sound of the other one', () => {
+        const { check, play, rest, ticks } = checking('open-d5')
+        play(50, 0, 1)
+        check.lock(3)
+        rest(0.1, 'attack')
+        play(50, 0, 1)
+        check.lock(4)
+        play(50, -30, 1)
+        expect(ticks().toSorted()).toEqual([3, 4])
+        rest(0.1, 'attack')
+        play(50, -30, 1)
+        expect(ticks()).toEqual([3])
+    })
+
     it('of the string locked first is not given to its twin when it is plucked again', () => {
         const { check, play, rest, ticks } = checking('open-d5')
         check.lock(3)
@@ -493,6 +574,16 @@ describe('what a screen reader hears', () => {
         rest(0.1, 'attack')
         play(45, 20, 2)
         expect(said()).toEqual(['high'])
+    })
+
+    it('waits its whole second after a new pluck', () => {
+        const { play, rest, spoken } = checking()
+        play(45, -30, 0.9)
+        rest(0.1, 'attack')
+        play(45, -30, 0.9)
+        expect(spoken).toEqual([])
+        play(45, -30, 0.4)
+        expect(spoken.map((s) => s.word)).toEqual(['low'])
     })
 
     it('is not the last value, once the sound stopped', () => {

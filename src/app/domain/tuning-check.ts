@@ -46,6 +46,11 @@ export class TuningCheck {
     /** The locked string got its tick since the lock: the next pluck frees it. */
     private lockDone = false
     private current: CheckedString | null = null
+    /**
+     * The string with a tick that rings since the last pluck. Its sound says nothing about another
+     * string of the same note: that one needs a pluck of its own.
+     */
+    private ringing: CheckedString | null = null
     private noteAt = -Infinity
     private readAt = -Infinity
     private unclearSince: number | null = null
@@ -120,8 +125,8 @@ export class TuningCheck {
     }
 
     /**
-     * What to speak now, once a pluck: the string and the word, when they stayed. A tick was held
-     * already, so it is spoken at once.
+     * What to speak now: the string and the word, once they stayed, when they are new or the string
+     * was plucked again. A tick was held already, so it is spoken at once.
      */
     speak(time: number): Shown | null {
         const { shown } = this
@@ -151,8 +156,12 @@ export class TuningCheck {
             !this.shown && this.unclearSince !== null && time - this.unclearSince >= RULES.unclear
     }
 
-    /** A new pluck: it is spoken again, and a locked string that is done is freed. */
+    /**
+     * A new pluck: another string of the same note can sound now, the word is spoken again, and a
+     * locked string that is done is freed.
+     */
     private restart(): void {
+        this.ringing = null
         this.spoken = ''
         this.speaking = null
         if (this.lockDone) this.locked = null
@@ -193,14 +202,18 @@ export class TuningCheck {
     }
 
     /** The ticks: given after a hold in tune, taken back when the string is clearly out. */
-    private hold({ string }: CheckedString, off: number, passed: number, faint: boolean): void {
+    private hold(one: CheckedString, off: number, passed: number, faint: boolean): void {
+        const { string, midi } = one
+        const { ringing } = this
+        const twins = ringing !== null && ringing !== one && ringing.midi === midi
         const distance = Math.abs(off)
         const limit = RULES.limit[this.precision]
         const inside = distance <= limit
         const sure = !faint ? 1 : distance <= limit - RULES.faint.within ? RULES.faint.share : 0
-        this.insideFor = inside ? this.insideFor + sure * passed : 0
+        this.insideFor = inside && !twins ? this.insideFor + sure * passed : 0
         this.overFor = inside ? 0 : this.overFor + passed
-        this.outsideFor = distance > RULES.out.cents ? this.outsideFor + (faint ? 0 : passed) : 0
+        const out = distance > RULES.out.cents && !twins
+        this.outsideFor = out ? this.outsideFor + (faint ? 0 : passed) : 0
         if (this.isHeld) {
             this.tuned.add(string)
             this.lockDone = this.locked !== null
@@ -208,6 +221,7 @@ export class TuningCheck {
             this.tuned.delete(string)
             this.lockDone = false
         }
+        if (this.tuned.has(string) && ringing?.midi !== midi) this.ringing = one
     }
 
     private get isHeld(): boolean {

@@ -603,6 +603,10 @@ describe('the tuner with the microphone (#49)', () => {
         press('D String 3')
         draw()
         expect(says('mp-tuner-next')).toBe('Next: D (string 3)')
+        // String 4 still rings: that is no tick for this one.
+        hear(50, 0, 1.1)
+        expect(strings()[3]!.text).toBe('D String 3')
+        hear(0, 0, 0.1, 'attack')
         hear(50, 0, 1.1)
         expect(strings()[3]!.text).toBe('D String 3In tune')
     })
