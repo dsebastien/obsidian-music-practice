@@ -5,11 +5,12 @@ import { WORKLET_NAME } from './microphone-sound'
 
 /**
  * Why nothing is heard. `refused`: no permission. `noDevice`: no microphone. `inUse`: another
- * program has it. `unavailable`: this device or window can't. `gone`: unplugged or taken away
+ * program has it. `notLoaded`: the microphone is there, but the worklet did not load.
+ * `unavailable`: this device or window can't. `gone`: unplugged or taken away
  * while it listened. `suspended`: the device stopped the sound; `resume` starts it again.
  */
 export type MicrophoneProblem =
-    'refused' | 'noDevice' | 'inUse' | 'unavailable' | 'gone' | 'suspended'
+    'refused' | 'noDevice' | 'inUse' | 'notLoaded' | 'unavailable' | 'gone' | 'suspended'
 
 /** `asking`: the device may be asking for the permission. */
 export type MicrophoneState = 'off' | 'asking' | 'listening'
@@ -49,6 +50,7 @@ interface Session {
 /** A context starts suspended and runs a moment later; after this long, in ms, it won't alone. */
 const START = 1000
 
+/** What `getUserMedia` says. A later step can fail with the same names for other reasons. */
 const PROBLEMS: Readonly<Record<string, MicrophoneProblem>> = {
     NotAllowedError: 'refused',
     SecurityError: 'refused',
@@ -89,8 +91,8 @@ export class Microphone {
         this.events.state('asking', null)
         try {
             await this.start(session)
-        } catch (error: unknown) {
-            this.fail(session, problemOf(error))
+        } catch {
+            this.fail(session, 'unavailable')
         }
     }
 
@@ -139,9 +141,14 @@ export class Microphone {
             throw new Error('no microphone here')
 
         // The filters of a call would bend a string's sound, or take it for noise.
-        const stream = await devices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-        })
+        const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        let stream: MediaStream
+        try {
+            stream = await devices.getUserMedia({ audio })
+        } catch (error: unknown) {
+            this.fail(session, problemOf(error))
+            return
+        }
         session.stream = stream
         if (this.isOver(session)) return
         for (const track of stream.getTracks()) track.onended = () => this.fail(session, 'gone')
@@ -152,6 +159,9 @@ export class Microphone {
         const worklet = this.urlOf(session, this.scripts.worklet)
         try {
             await context.audioWorklet.addModule(worklet)
+        } catch {
+            this.fail(session, 'notLoaded')
+            return
         } finally {
             this.revoke(session, worklet)
         }

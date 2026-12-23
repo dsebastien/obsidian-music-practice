@@ -84,11 +84,8 @@ export function tunerStrings(id: string, naming: Naming, leftHanded: boolean): T
     return leftHanded ? strings.reverse() : strings
 }
 
-/** What the microphone listens for: the lowest and the highest open string. */
-export function listeningRange(
-    strings: readonly TunerString[],
-    reference = DEFAULT_REFERENCE
-): ListeningRange {
+/** What the microphone listens for: the lowest and the highest open string, on the reference A. */
+export function listeningRange(strings: readonly TunerString[], reference: number): ListeningRange {
     const pitches = strings.map((s) => s.midi)
     return {
         lowest: frequencyOf(Math.min(...pitches), reference),

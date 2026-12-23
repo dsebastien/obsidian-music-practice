@@ -161,8 +161,10 @@ const NOTHING = { tracks: 0, contexts: 0, nodes: 0, workers: 0, urls: 0, timers:
 
 describe('the microphone, open', () => {
     it('asks for the plain sound, and sends it from the worklet to the worker', async () => {
-        const { microphone, asked, log, nodes, workers } = setUp()
+        const { microphone, asked, log, nodes, workers, contexts } = setUp()
         await microphone.open(RANGE)
+        // Some devices start it suspended: it is told to run.
+        expect(contexts[0]!.resumed).toBe(1)
         expect(asked).toEqual([
             {
                 audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
@@ -261,12 +263,14 @@ describe('what can go wrong', () => {
         const noWorklet = setUp({ worklet: Promise.reject(named('AbortError')) })
         const noNode = setUp()
         noNode.world.nodeFails = true
-        for (const { microphone, log, tracks, alive } of [noWorklet, noNode]) {
+        for (const { microphone, tracks, alive } of [noWorklet, noNode]) {
             await microphone.open(RANGE)
-            expect(log.at(-1)).toStartWith('off ')
             expect(tracks).toHaveLength(1)
             expect(alive()).toEqual(NOTHING)
         }
+        // The microphone was given, so no other app has it, whatever the error is called.
+        expect(noWorklet.log.at(-1)).toBe('off notLoaded')
+        expect(noNode.log.at(-1)).toBe('off unavailable')
     })
 
     it('a microphone unplugged while it listens is "gone", with everything given back', async () => {
@@ -320,7 +324,7 @@ describe('what can go wrong', () => {
 
 describe('the microphone, closed', () => {
     it('gives everything back, once', async () => {
-        const { microphone, contexts, log, alive, workers } = setUp()
+        const { microphone, contexts, log, alive, workers, heard } = setUp()
         contexts.length = 0
         await microphone.open(RANGE)
         const { onmessage } = workers[0]!
@@ -329,7 +333,9 @@ describe('the microphone, closed', () => {
         expect(alive()).toEqual(NOTHING)
         expect(log).toEqual(['asking', 'connected', 'listening', 'cut', 'off'])
         expect(workers[0]!.onmessage).toBeNull()
-        expect(onmessage).not.toBeNull()
+        // A reading that was on its way.
+        onmessage!({ data: [reading] })
+        expect(heard).toEqual([])
     })
 
     it('leaves no timer when it closes before the sound starts', async () => {

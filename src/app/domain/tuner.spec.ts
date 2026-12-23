@@ -129,11 +129,12 @@ describe('what the microphone listens for', () => {
 
     it('goes from the lowest to the highest open string, on the reference A', () => {
         // The ukulele's fourth string is not its lowest.
-        expect(listeningRange(strings('ukulele'))).toEqual({
+        expect(listeningRange(strings('ukulele'), 440)).toEqual({
             lowest: frequencyOf(60, 440),
             highest: 440
         })
-        expect(listeningRange(strings('ukulele'), 432).highest).toBe(432)
+        for (const reference of [432, 442])
+            expect(listeningRange(strings('ukulele'), reference).highest).toBe(reference)
     })
 
     it('is less exact under the low E of a bass, and for Fine under the low D of a guitar', () => {

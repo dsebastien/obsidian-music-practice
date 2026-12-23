@@ -1,13 +1,7 @@
 import type { Naming } from '@dsebastien/music-notation'
 import { LISTENING, PRECISIONS } from '../domain/listening'
-import type { Precision, Reading } from '../domain/listening'
-import {
-    DEFAULT_REFERENCE,
-    listeningRange,
-    noteHeard,
-    tunerStrings,
-    weakStrings
-} from '../domain/tuner'
+import type { ListeningRange, Precision, Reading } from '../domain/listening'
+import { listeningRange, noteHeard, tunerStrings, weakStrings } from '../domain/tuner'
 import type { TunerString } from '../domain/tuner'
 import { TuningCheck } from '../domain/tuning-check'
 import type { Shown, TunerWord } from '../domain/tuning-check'
@@ -30,7 +24,7 @@ export interface TunerListeningDeps {
     naming: () => Naming
     /** The tuning shown. */
     tuning: () => string
-    /** The reference A of the tones. */
+    /** The reference A, in hertz. */
     reference: () => number
     precision: () => Precision
     savePrecision: (precision: Precision) => void
@@ -55,6 +49,7 @@ const PROBLEMS: Readonly<Record<MicrophoneProblem, MessageKey>> = {
     refused: 'tuner.mic.refused',
     noDevice: 'tuner.mic.noDevice',
     inUse: 'tuner.mic.inUse',
+    notLoaded: 'tuner.mic.notLoaded',
     unavailable: 'tuner.mic.unavailable',
     gone: 'tuner.mic.gone',
     suspended: 'tuner.mic.suspended'
@@ -162,15 +157,25 @@ export class TunerListening {
 
     /** Another tuning is shown: its strings, and no tick. */
     changeTuning(): void {
-        this.check = this.newCheck()
-        this.microphone.setRange(listeningRange(this.strings))
+        this.startAgain()
         this.renderNotes()
+    }
+
+    /** Another reference A: the ticks were given for the one before. A string kept to stays so. */
+    changeReference(): void {
+        const kept = this.check.lockedString
+        this.startAgain()
+        this.check.lock(kept)
+    }
+
+    private startAgain(): void {
+        this.check = this.newCheck()
+        this.microphone.setRange(this.range)
         this.queue()
     }
 
-    /** The reference of the tones changed: the microphone keeps its own. */
-    changeReference(): void {
-        this.renderNotes()
+    private get range(): ListeningRange {
+        return listeningRange(this.strings, this.deps.reference())
     }
 
     /** The tone of a string plays, or none: the microphone must not take it for the instrument. */
@@ -185,11 +190,11 @@ export class TunerListening {
     private newCheck(): TuningCheck {
         // The thickest string first, whatever the hand.
         this.strings = tunerStrings(this.deps.tuning(), this.deps.naming(), false)
-        return new TuningCheck(this.strings, this.deps.precision())
+        return new TuningCheck(this.strings, this.deps.precision(), this.deps.reference())
     }
 
     private toggle(): void {
-        if (this.state === 'off') void this.microphone.open(listeningRange(this.strings))
+        if (this.state === 'off') void this.microphone.open(this.range)
         else this.microphone.close()
     }
 
@@ -204,6 +209,7 @@ export class TunerListening {
         this.status.setText(
             problem ? t(PROBLEMS[problem]) : state === 'asking' ? t('tuner.mic.asking') : ''
         )
+        this.saveFocus(this.resumeEl)
         this.resumeEl.empty()
         if (problem && this.listening) {
             this.check.clear()
@@ -214,15 +220,12 @@ export class TunerListening {
                 text: t('tuner.mic.resume'),
                 attr: { type: 'button' }
             })
-            resume.addEventListener('click', () => {
-                // It goes away with the problem: the focus must not go with it.
-                this.button.focus()
-                this.microphone.resume()
-            })
+            resume.addEventListener('click', () => this.microphone.resume())
         }
         if (this.listening === was) return
         this.check = this.newCheck()
         this.spoken.setText('')
+        this.saveFocus(this.displayEl)
         this.displayEl.empty()
         this.display = this.listening ? this.render(this.displayEl) : null
         this.drawn = ''
@@ -231,11 +234,18 @@ export class TunerListening {
         this.draw()
     }
 
+    /** The controls in here go away: the focus must not go with them. */
+    private saveFocus(el: HTMLElement): void {
+        if (el.contains(this.win.document.activeElement)) this.button.focus()
+    }
+
     private read(readings: Reading[]): void {
         if (!this.listening || this.playing !== null) return
         const done = this.check.tuned.size
         for (const reading of readings) {
             this.check.read(reading)
+            // A new pluck. The line must be empty first, or the same words are no news.
+            if (reading.state === 'attack') this.spoken.setText('')
             const shown = this.check.speak(reading.time)
             if (shown) this.spoken.setText(this.sentence(shown))
         }
@@ -321,7 +331,7 @@ export class TunerListening {
         return { root, title, heard, needle, shape, word, advice, next, hear, notes }
     }
 
-    /** What to know about this tuning, this precision and this reference: one short line each. */
+    /** What to know about this tuning and this precision: one short line each. */
     private renderNotes(precision = this.deps.precision()): void {
         const el = this.display?.notes
         if (!el) return
@@ -337,9 +347,6 @@ export class TunerListening {
                     ? t('tuner.weak.fineBass')
                     : t('tuner.weak.fine', { strings: names(weak.fine) })
             })
-        const hertz = this.deps.reference()
-        if (hertz !== DEFAULT_REFERENCE)
-            el.createEl('p', { text: t('tuner.mic.reference', { own: DEFAULT_REFERENCE, hertz }) })
     }
 
     private draw(): void {

@@ -22,12 +22,13 @@ export const tunerEn = {
         'The microphone was refused. Allow it for this app in the settings of your device, then turn it on again.',
     'tuner.mic.noDevice': 'No microphone found. Connect one, then turn it on again.',
     'tuner.mic.inUse': 'Another app may be using the microphone. Close that app, then try again.',
+    'tuner.mic.notLoaded':
+        "The part of the tuner that listens didn't load. Try again, or tune by ear: select a string.",
     'tuner.mic.unavailable':
         "The tuner can't listen here. You can still tune by ear: select a string.",
     'tuner.mic.gone': 'The microphone is gone. Connect it again, then turn it on.',
     'tuner.mic.suspended': 'Your device paused the sound.',
     'tuner.mic.resume': 'Listen again',
-    'tuner.mic.reference': 'The microphone reads against A = {own} Hz, not {hertz} Hz.',
 
     // What it hears
     'tuner.listen.pluck': 'Pluck a string',
@@ -39,7 +40,7 @@ export const tunerEn = {
     'tuner.listen.which.do': 'Select your string.',
     'tuner.listen.heard': 'Heard: {note}',
     'tuner.listen.hint':
-        'Select a string to keep to it, for example a new one. Select it once more and the tuner finds the string itself.',
+        'Select a string to keep to it, for example a new one. Once it is in tune, or when you select it again, the tuner finds the string itself.',
     'tuner.word.low': 'Too low',
     'tuner.word.low.do': 'Tighten the string.',
     'tuner.word.high': 'Too high',

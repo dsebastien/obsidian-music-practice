@@ -766,16 +766,18 @@ video.mp-playalong-media {
     @apply invisible;
 }
 
-.is-in-tune > .mp-tuner-scale > .mp-tuner-zone {
+.is-in-tune:not(.is-held) > .mp-tuner-scale > .mp-tuner-zone {
     background: var(--color-green);
 }
 
+/* The last value: grey, and still easy to read. */
 .is-held > .mp-tuner-title,
-.is-held > .mp-tuner-heard,
-.is-held > .mp-tuner-scale,
-.is-held > .mp-tuner-word,
-.is-held > .mp-tuner-advice {
-    @apply opacity-50;
+.is-held > .mp-tuner-word {
+    color: var(--text-muted);
+}
+
+.is-held > .mp-tuner-scale > .mp-tuner-needle {
+    background: var(--text-muted);
 }
 
 .mp-tuner-word {

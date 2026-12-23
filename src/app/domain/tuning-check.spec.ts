@@ -42,13 +42,19 @@ describe('the string and its distance', () => {
         expect(check.shown!.cents).toBeCloseTo(7, 6)
     })
 
-    it('is measured from the reference A it is given, 440 Hz by default', () => {
-        const { check, play } = checking('standard', 'normal', 432)
-        play(45, 3, 0.1)
-        expect(check.shown!.cents).toBeCloseTo(3, 6)
-        const plain = new TuningCheck([{ string: 1, midi: 69 }], 'normal')
-        plain.read({ time: 1, frequency: 440, state: 'note', confidence: 1, level: -20 })
-        expect(plain.shown!.cents).toBeCloseTo(0, 6)
+    it('is measured from the reference A it is given', () => {
+        for (const [reference, cents] of [
+            [432, 31.77],
+            [440, 0],
+            [442, -7.85]
+        ] as const) {
+            const check = new TuningCheck([{ string: 1, midi: 69 }], 'normal', reference)
+            check.read({ time: 1, frequency: 440, state: 'note', confidence: 1, level: -20 })
+            expect(check.shown!.cents).toBeCloseTo(cents, 2)
+            const { play, ticks } = checking('standard', 'normal', reference)
+            play(45, 3, 1)
+            expect(ticks()).toEqual([5])
+        }
     })
 
     it('ends the needle at 50 cents, with the word still there', () => {
@@ -126,6 +132,54 @@ describe('the string and its distance', () => {
         play(45, 0, 0.1)
         expect(check.shown!.string).toBe(5)
     })
+
+    it('is free again at the first pluck after the tick of the locked one, which stays', () => {
+        const { check, play, rest, ticks } = checking()
+        check.lock(6)
+        play(40, 0, 1)
+        expect(ticks()).toEqual([6])
+        // Still ringing: still locked, whatever the pitch does.
+        play(40, 7, 0.3)
+        expect(check.lockedString).toBe(6)
+        rest(0.1, 'attack')
+        expect(check.lockedString).toBeNull()
+        play(45, -30, 1)
+        expect(check.shown).toMatchObject({ string: 5, word: 'low' })
+        expect(ticks()).toEqual([6])
+    })
+
+    it('stays locked over plucks as long as it has no tick', () => {
+        const { check, play, rest, ticks } = checking()
+        // A tick from before the lock does not count: it is tuned again.
+        play(40, 0, 1)
+        check.lock(6)
+        for (let pluck = 0; pluck < 3; pluck++) {
+            rest(0.1, 'attack')
+            play(40, -300, 0.6)
+            expect(check.lockedString).toBe(6)
+        }
+        expect(ticks()).toEqual([])
+        // In tune, then clearly out in the same ringing: no tick, so still locked.
+        play(40, 0, 1)
+        play(40, 30, 0.6)
+        rest(0.1, 'attack')
+        expect(check.lockedString).toBe(6)
+        // With a finer limit the tick goes, and the lock stays.
+        play(40, 4, 1)
+        check.setPrecision('fine')
+        rest(0.1, 'attack')
+        expect(check.lockedString).toBe(6)
+    })
+
+    it('is freed by hand at any time, also after its tick', () => {
+        const { check, play, ticks } = checking()
+        check.lock(6)
+        play(40, 0, 1)
+        check.lock(null)
+        play(45, 0, 0.1)
+        expect(check.shown!.string).toBe(5)
+        expect(ticks()).toEqual([6])
+    })
 })
 
 describe('the word', () => {
@@ -175,8 +229,36 @@ describe('the word', () => {
         for (let i = 0; i < 20; i++)
             for (const word of [...play(45, 5.6, 0.1), ...play(45, 4.4, 0.1)]) words.add(word)
         expect([...words]).toEqual(['almost'])
-        // Clearly out: the direction again.
+        // A little out for a moment is still close; clearly out: the direction again.
+        expect(play(45, 5.6, 0.6)).toEqual(['almost'])
         expect(play(45, 7, 0.5)).toEqual(['almost', 'high'])
+    })
+
+    it('does not stay "almost" on a string that is a little out: the direction after a second', () => {
+        for (const [precision, cents, word] of [
+            ['normal', -6, 'low'],
+            ['normal', 6, 'high'],
+            ['fine', -4, 'low']
+        ] as const) {
+            const from = -Math.sign(cents)
+            const { play, rest, ticks } = checking('standard', precision)
+            for (let pluck = 0; pluck < 3; pluck++) {
+                // The start of the string passes through the limit.
+                for (let i = 10; i > -Math.abs(cents); i--) play(45, from * i, 0.06)
+                expect(play(45, cents, 0.7).at(-1)).not.toBe(word)
+                expect(play(45, cents, 0.4).at(-1)).toBe(word)
+                expect(play(45, cents, 2)).toEqual([word])
+                rest(0.1, 'attack')
+            }
+            expect(ticks()).toEqual([])
+        }
+    })
+
+    it('says the direction too when a string that was in tune drifts out and stays there', () => {
+        const { play } = checking()
+        play(45, 0, 1)
+        expect(play(45, -6, 0.9)).toEqual(['inTune'])
+        expect(play(45, -6, 0.2)).toEqual(['inTune', 'low'])
     })
 
     it('waits for the sharp start of a string to pass', () => {
@@ -261,7 +343,8 @@ describe('the ticks', () => {
                 { string: 2, midi: 57 },
                 { string: 1, midi: 57 }
             ],
-            'normal'
+            'normal',
+            440
         )
         let time = 0
         const ring = (state: ListeningState, seconds: number): void => {
@@ -282,9 +365,29 @@ describe('the ticks', () => {
     })
 })
 
+describe('a clock that starts again', () => {
+    it('is no gap: a late reading of the old one blocks neither the tick nor the end', () => {
+        const at = (time: number, state: ListeningState = 'note') => ({
+            time,
+            frequency: state === 'note' ? 110 : 0,
+            state,
+            confidence: 1,
+            level: -20
+        })
+        const check = new TuningCheck(tunerStrings('standard', 'letters', false), 'normal', 440)
+        check.read(at(60))
+        for (let time = 0.02; time < 1; time += 0.02) check.read(at(time))
+        expect([...check.tuned]).toEqual([5])
+        check.read(at(60))
+        for (let time = 0.02; time < 1.5; time += 0.02) check.read(at(time, 'quiet'))
+        expect(check.shown).toBeNull()
+        expect([...check.tuned]).toEqual([5])
+    })
+})
+
 describe('what a screen reader hears', () => {
     it('is the string and the word, once they have settled', () => {
-        const { play, rest, spoken } = checking()
+        const { play, spoken } = checking()
         const said = (): string[] =>
             spoken.splice(0).map((s) => `${s.string ?? `? ${s.midi}`} ${s.word}`)
         play(45, -30, 0.8)
@@ -294,13 +397,38 @@ describe('what a screen reader hears', () => {
         // "Almost" passes by; "in tune" is held already.
         play(45, 0, 1)
         expect(said()).toEqual(['5 inTune'])
-        rest(3)
+        // The same again, in one ringing: nothing new.
         play(45, 0, 3)
-        // "Almost" again for less than a second, then the same as before: nothing new.
         expect(said()).toEqual([])
         play(50, 40, 2)
         expect(said()).toEqual(['4 high'])
         play(45, 250, 2)
         expect(said()).toEqual(['? 48 null'])
+    })
+
+    it('is said again after each pluck, once, also when the word is the same', () => {
+        const { play, rest, spoken } = checking()
+        const said = (): (string | null)[] => spoken.splice(0).map((s) => s.word)
+        for (const pause of [0.1, 2]) {
+            for (let pluck = 0; pluck < 3; pluck++) {
+                play(45, -30, 4)
+                expect(said()).toEqual(['low'])
+                rest(pause, 'quiet')
+                rest(0.1, 'attack')
+            }
+        }
+        // In tune, then plucked again and out: the old word is not said for the new pluck.
+        play(45, 0, 1)
+        expect(said()).toEqual(['inTune'])
+        rest(0.1, 'attack')
+        play(45, 20, 2)
+        expect(said()).toEqual(['high'])
+    })
+
+    it('is not the last value, once the sound stopped', () => {
+        const { play, rest, spoken } = checking()
+        play(45, -30, 1.1)
+        rest(1)
+        expect(spoken).toEqual([])
     })
 })

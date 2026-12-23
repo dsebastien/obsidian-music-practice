@@ -26,31 +26,32 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.mic.noDevice': 'Aucun micro trouvé. Branchez-en un, puis activez-le de nouveau.',
     'tuner.mic.inUse':
         'Une autre application utilise peut-être le micro. Fermez-la, puis réessayez.',
+    'tuner.mic.notLoaded':
+        "La partie de l'accordeur qui écoute ne s'est pas chargée. Réessayez, ou accordez à l'oreille : sélectionnez une corde.",
     'tuner.mic.unavailable':
         "L'accordeur ne peut pas écouter ici. Vous pouvez accorder à l'oreille : sélectionnez une corde.",
     'tuner.mic.gone': "Le micro n'est plus là. Rebranchez-le, puis activez-le.",
     'tuner.mic.suspended': "L'appareil a mis le son en pause.",
     'tuner.mic.resume': 'Écouter de nouveau',
-    'tuner.mic.reference': 'Le micro se règle sur La = {own} Hz, pas sur {hertz} Hz.',
 
     // Ce qu'il entend
     'tuner.listen.pluck': 'Jouez une corde',
     'tuner.listen.unclear': 'Pas de note claire',
     'tuner.listen.unclear.do': 'Jouez une seule corde.',
     'tuner.listen.playing': 'Écoute en pause',
-    'tuner.listen.playing.do': 'La corde joue.',
+    'tuner.listen.playing.do': 'La corde sonne.',
     'tuner.listen.which': 'Quelle corde ?',
     'tuner.listen.which.do': 'Sélectionnez votre corde.',
     'tuner.listen.heard': 'Entendu : {note}',
     'tuner.listen.hint':
-        "Sélectionnez une corde pour n'accorder qu'elle, par exemple une corde neuve. Sélectionnez-la encore et l'accordeur trouve la corde lui-même.",
-    'tuner.word.low': 'Trop bas',
+        "Sélectionnez une corde pour n'accorder qu'elle, par exemple une corde neuve. Une fois qu'elle est accordée, ou si vous la sélectionnez encore, l'accordeur trouve la corde lui-même.",
+    'tuner.word.low': 'Trop basse',
     'tuner.word.low.do': 'Tendez la corde.',
-    'tuner.word.high': 'Trop haut',
+    'tuner.word.high': 'Trop haute',
     'tuner.word.high.do': 'Détendez la corde.',
     'tuner.word.almost': 'Presque',
     'tuner.word.almost.do': 'Laissez-la sonner, ou rejouez-la.',
-    'tuner.word.inTune': 'Accordé',
+    'tuner.word.inTune': 'Accordée',
     'tuner.spoken': '{string} : {word}.',
     'tuner.next': 'Ensuite : {string}',
     'tuner.next.none': 'Toutes les cordes sont accordées.',
@@ -59,7 +60,7 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.precision': 'Précision',
     'tuner.precision.normal': 'Normale ({cents} cents)',
     'tuner.precision.fine': 'Fine ({cents} cents)',
-    'tuner.weak.normal': 'Lecture moins exacte, car très grave : {strings}.',
+    'tuner.weak.normal': 'Lecture moins exacte sur les cordes très graves : {strings}.',
     'tuner.weak.fine': "La précision fine n'est pas fiable sur {strings}.",
     'tuner.weak.fineBass': "La précision fine n'est pas fiable sur une basse.",
 

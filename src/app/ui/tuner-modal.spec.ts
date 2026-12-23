@@ -33,6 +33,7 @@ interface Options {
 const frames = new Map<number, () => void>()
 let frame = 0
 const WINDOW = {
+    document: { activeElement: null as unknown },
     requestAnimationFrame: (draw: () => void) => {
         frames.set(++frame, draw)
         return frame
@@ -94,6 +95,10 @@ class El {
     }
     focus(): void {
         this.focused++
+        WINDOW.document.activeElement = this
+    }
+    contains(el: unknown): boolean {
+        return el === this || this.children.some((child) => child.contains(el))
     }
     addEventListener(type: string, listener: () => void): void {
         ;(this.listeners[type] ??= []).push(listener)
@@ -171,8 +176,9 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
     modal.contentEl = fake<HTMLElement>(root)
     modal.onOpen()
     const strings = (): El[] => root.all((e) => e.cls === 'mp-tuner-string')
-    const press = (name: string): void =>
-        root.all((e) => e.tag === 'button' && e.text === name)[0]!.fire('click')
+    const buttonOf = (name: string): El =>
+        root.all((e) => e.tag === 'button' && e.text === name)[0]!
+    const press = (name: string): void => buttonOf(name).fire('click')
     const pressed = (): string[] =>
         root.all((e) => e.attrs['aria-pressed'] === 'true').map((e) => e.text)
     const set = (tag: string, value: string): void => {
@@ -196,11 +202,12 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
         midi: number,
         cents: number,
         seconds: number,
-        state: ListeningState = 'note'
+        state: ListeningState = 'note',
+        reference = 440
     ): void => {
         for (let i = 0; i < Math.round(seconds * 50); i++) {
             time += 0.02
-            const frequency = state === 'note' ? frequencyOf(midi + cents / 100, 440) : 0
+            const frequency = state === 'note' ? frequencyOf(midi + cents / 100, reference) : 0
             events!.readings([{ time, frequency, state, confidence: 1, level: -20 }])
         }
         draw()
@@ -220,6 +227,7 @@ function setUp(given: Partial<TunerSettings> = {}, left = false) {
         opener,
         sound,
         strings,
+        buttonOf,
         press,
         pressed,
         set,
@@ -480,13 +488,21 @@ describe('the tuner with the microphone (#49)', () => {
     it('says each thing that can go wrong, in its own words, and stays useful', () => {
         const { state, says, press, heard } = setUp()
         const texts = (
-            ['refused', 'noDevice', 'inUse', 'unavailable', 'gone', 'suspended'] as const
+            [
+                'refused',
+                'noDevice',
+                'inUse',
+                'notLoaded',
+                'unavailable',
+                'gone',
+                'suspended'
+            ] as const
         ).map((problem) => {
             state('off', problem)
             return says('mp-tuner-status')
         })
         expect(texts.every(Boolean)).toBe(true)
-        expect(new Set(texts).size).toBe(6)
+        expect(new Set(texts).size).toBe(7)
         press('A String 5')
         expect(heard).toContain('play 45 440')
         state('asking', null)
@@ -495,17 +511,34 @@ describe('the tuner with the microphone (#49)', () => {
     })
 
     it('offers to listen again when the device paused the sound, and keeps the focus', () => {
-        const { state, listen, hear, press, asked, says, root, draw } = setUp()
+        const { state, listen, hear, press, asked, says, root, draw, buttonOf } = setUp()
         listen()
         hear(45, -20, 0.5)
         state('listening', 'suspended')
         draw()
         expect(says('mp-tuner-title')).toBe('Pluck a string')
+        buttonOf('Listen again').focus()
         press('Listen again')
         expect(asked.at(-1)).toBe('resume')
-        expect(root.all((e) => e.cls === 'mp-tuner-mic')[0]!.focused).toBe(1)
         state('listening', null)
         expect(root.all((e) => e.text === 'Listen again')).toEqual([])
+        expect(buttonOf(OFF).focused).toBe(1)
+    })
+
+    it('gives the focus to its button when the button that had it goes away', () => {
+        for (const name of ['Fine (3 cents)', 'Hear E (string 6)']) {
+            const { state, listen, buttonOf } = setUp()
+            listen()
+            buttonOf(name).focus()
+            state('off', 'gone')
+            expect(buttonOf(ON).focused).toBe(1)
+        }
+        // And leaves it alone elsewhere.
+        const { state, listen, buttonOf, strings } = setUp()
+        listen()
+        strings()[0]!.focus()
+        state('off', 'gone')
+        expect(buttonOf(ON).focused).toBe(0)
     })
 
     it('shows the string, the note heard, the needle, one word and what to do', () => {
@@ -585,6 +618,15 @@ describe('the tuner with the microphone (#49)', () => {
         hear(45, 0, 0.5)
         expect(pressed()).not.toContain('D String 4')
         expect(says('mp-tuner-title')).toBe('A (string 5)')
+        // In tune, it is freed by the next pluck: its button shows it, and its tick stays.
+        press('D String 4')
+        hear(50, 0, 1)
+        expect(pressed()).toContain('D String 4In tune')
+        hear(0, 0, 0.1, 'attack')
+        expect(pressed()).not.toContain('D String 4In tune')
+        hear(45, -20, 1)
+        expect(says('mp-tuner-title')).toBe('A (string 5)')
+        expect(root.text).toContain('D String 4In tune')
         // No tone: with the microphone on, a string's button is for the tuner.
         expect(heard.filter((h) => h.startsWith('play'))).toEqual([])
     })
@@ -593,7 +635,9 @@ describe('the tuner with the microphone (#49)', () => {
         const { listen, press, asked, heard, says, hear, draw } = setUp()
         listen()
         press('G String 3')
-        draw()
+        // The string heard before the tone does not stay on the page.
+        hear(55, -20, 0.5)
+        expect(says('mp-tuner-title')).toBe('G (string 3)')
         asked.length = 0
         press('Hear G (string 3)')
         draw()
@@ -647,13 +691,49 @@ describe('the tuner with the microphone (#49)', () => {
         expect(bass.says('mp-tuner-notes')).toBe('Fine is not reliable on a bass.')
     })
 
-    it('says that it reads against 440 Hz when the tones have another reference', () => {
-        const { listen, says, press } = setUp({ reference: 432 })
+    it('reads against the reference A of the settings', () => {
+        for (const [reference, range] of [
+            [432, 'open 81 324'],
+            [442, 'open 83 331']
+        ] as const) {
+            const { asked, press, listen, hear, says, strings, root } = setUp({ reference })
+            press(ON)
+            expect(asked).toEqual([range])
+            listen()
+            hear(40, 0, 1.1, 'note', reference)
+            expect(strings()[0]!.text).toBe('E String 6In tune')
+            // The same note on 440 Hz is 32 cents too high, or 8 too low.
+            hear(45, 0, 1.1)
+            expect(says('mp-tuner-word')).toBe(reference === 432 ? '►Too high' : '◄Too low')
+            expect(root.text).not.toContain('440 Hz,')
+            expect(says('mp-tuner-notes')).toBe('')
+        }
+    })
+
+    it('follows a new reference A at once: another range, no tick, the same string kept to', () => {
+        const { asked, press, listen, hear, says, strings, set, pressed, draw } = setUp()
         listen()
-        const line = 'The microphone reads against A = 440 Hz, not 432 Hz.'
-        expect(says('mp-tuner-notes')).toBe(line)
-        press('440 Hz')
-        expect(says('mp-tuner-notes')).toBe('')
+        hear(40, 0, 1.1)
+        press('A String 5')
+        press('432 Hz')
+        draw()
+        expect(asked.at(-1)).toBe('range 81 324')
+        expect(strings().every((s) => !s.classes.has('is-done'))).toBe(true)
+        expect(says('mp-tuner-next')).toBe('Next: E (string 6)')
+        expect(pressed()).toEqual(['Normal (5 cents)', 'A String 5', '432 Hz'])
+        hear(45, 0, 0.5)
+        expect(says('mp-tuner-word')).toBe('►Too high')
+        hear(45, 0, 1.1, 'note', 432)
+        expect(strings()[1]!.text).toBe('A String 5In tune')
+        set('input', '442')
+        draw()
+        expect(asked.at(-1)).toBe('range 83 331')
+        expect(strings()[1]!.text).toBe('A String 5')
+        // Off, the next start asks for the new range.
+        const off = setUp()
+        off.press('442 Hz')
+        off.press(ON)
+        expect(off.asked.at(-1)).toBe('open 83 331')
     })
 
     it('draws only when something changed, once a frame, and not when it is closed', () => {
@@ -686,17 +766,46 @@ describe('the tuner with the microphone (#49)', () => {
         expect(spoken()).toBe('A (string 5): In tune. Next: E (string 6)')
         hear(45, 250, 1.5)
         expect(spoken()).toBe('Which string? Heard: C')
+        // A new pluck: the line is empty first, or the same words would be no news.
+        hear(0, 0, 0.1, 'attack')
+        expect(spoken()).toBe('')
+        hear(45, 250, 1.5)
+        expect(spoken()).toBe('Which string? Heard: C')
+    })
+
+    it('has a live line for a screen reader, hides the needle from it, and starts it empty', () => {
+        const { state, listen, hear, says, root } = setUp()
+        const row = root.all((e) => e.cls === 'mp-tuner-strings')[0]!
+        listen()
+        expect(row.classes.has('is-listening')).toBe(true)
+        expect(root.all((e) => e.cls === 'mp-sr-only')[0]!.attrs['role']).toBe('status')
+        expect(root.all((e) => e.cls === 'mp-tuner-scale')[0]!.attrs['aria-hidden']).toBe('true')
+        hear(45, -30, 1.5)
+        expect(says('mp-sr-only')).not.toBe('')
+        state('off', null)
+        expect(row.classes.has('is-listening')).toBe(false)
+        listen()
+        expect(says('mp-sr-only')).toBe('')
     })
 
     it('speaks French, with the note names of the reader', () => {
         setLanguage('fr')
         try {
-            const { listen, hear, says } = setUp()
+            const { listen, hear, says, press, draw } = setUp()
             listen()
             expect(says('mp-tuner-title')).toBe('Jouez une corde')
             hear(45, -30, 0.5)
-            expect(says('mp-tuner-word')).toBe('◄Trop bas')
+            // All of it is about the string: la corde.
+            expect(says('mp-tuner-word')).toBe('◄Trop basse')
             expect(says('mp-tuner-heard')).toBe('Entendu : A')
+            hear(45, 30, 0.5)
+            expect(says('mp-tuner-word')).toBe('►Trop haute')
+            hear(45, 0, 1.1)
+            expect(says('mp-tuner-word')).toBe('✓Accordée')
+            expect(says('mp-sr-only')).toBe('A (corde 5) : Accordée. Ensuite : E (corde 6)')
+            press('Écouter A (corde 5)')
+            draw()
+            expect(says('mp-tuner-advice')).toBe('La corde sonne.')
         } finally {
             setLanguage('en')
         }

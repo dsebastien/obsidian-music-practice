@@ -220,14 +220,16 @@ This document defines the core business rules. These rules MUST be respected in 
 
 - Nothing asks for the microphone before the user presses its button. No sound is recorded, stored or sent; the input is never routed to an output (the worklet has none). Echo cancellation, noise suppression and automatic gain are off.
 - Every level, time and limit is in `LISTENING` (`domain/listening.ts`). They come from computed and sampled strings, not from a real instrument: correct them there.
-- In tune: within 5 cents (Fine: 3, stored as `tuner.precision`), held 800 ms in one ringing (a gap up to 250 ms is the same one). Close but not held is "Almost"; the word stays up to 1.5 cents further out, and a new word waits 200 ms.
-- The string is the nearest one up to 35 % of the way to the next string (then kept up to 40 %); outside the lowest and the highest, the distance to the neighbor on the other side counts. Between them: the note and "Which string?". Two strings with one note: a pluck after the tick is the other one. With the microphone on, a string's button keeps the tuner to it, a second press frees it.
-- A tick goes with another tuning, with a change from Normal to Fine, and when the string is over 10 cents out for 500 ms.
-- The microphone reads against A = 440 Hz (`TuningCheck` takes the reference as a parameter); the window says so when the tones have another one.
+- In tune: within 5 cents (Fine: 3, stored as `tuner.precision`), held 800 ms in one ringing (a gap up to 250 ms is the same one). Close but not held is "Almost"; the word stays up to 1.5 cents further out, but not over 1 s out of the limit itself: then it is the direction. A new word waits 200 ms.
+- The string is the nearest one up to 35 % of the way to the next string (then kept up to 40 %); outside the lowest and the highest, the distance to the neighbor on the other side counts. Between them: the note and "Which string?". Two strings with one note: a pluck after the tick is the other one. With the microphone on, a string's button keeps the tuner to it. The first pluck after its tick frees it (the tick stays), and so does a second press at any time; a string with no tick stays locked.
+- A tick goes with another tuning or reference A, with a change from Normal to Fine, when the microphone is turned off, and when the string is over 10 cents out for 500 ms.
+- The microphone reads against the stored reference A, as the tones do. A change of it counts at once: new range, no tick, the locked string stays locked.
+- The level of the room is learned while no string sounds, and kept when the range changes. A sound that opened with no pluck and keeps its level within 0.5 dB for 2 s is the room (a hum that starts later); a string dies away. A clear pitch at the very start is the room only after 0.4 s at one level: it can be a string that rang already.
 - Read less exactly, and said in the window: strings under E1 (a 5-string bass, which the library doesn't have yet); with Fine, every string of a bass and guitar strings under D2.
 - A tone of the tuner is never read: the microphone drops the sound while it plays and 300 ms after. Turning the microphone on stops a tone.
+- Each problem has its own words. "In use" is only what the device says when it is asked for the microphone; a worklet that does not load says so. A control that goes away with the focus gives it to the microphone's button.
 - Closing gives everything back (tracks, worklet, worker, context, URLs, timer), also in the middle of a start. Each opening is a session; a late answer to an old one is given back at once.
-- The last value stays 1 s in grey, then goes. A screen reader hears the string and the word only when they changed and stayed 1 s ("In tune" at once). The word and a shape carry the state, not the color alone.
+- The last value stays 1 s in grey, then goes. It stays readable: at least 4.5:1 for text, 3:1 for the needle. A screen reader hears the string and the word once they stayed 1 s (a tick at once), once a pluck: a new pluck speaks again, also the same word. The word and a shape carry the state, not the color alone.
 
 ## Translations (#112, #50)
 
