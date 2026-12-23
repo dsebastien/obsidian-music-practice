@@ -483,6 +483,7 @@ describe('the ticks', () => {
     it('are not given to a twin when a string with a tick is plucked again, then the twin locked', () => {
         const { check, play, rest, ticks } = checking('open-d5')
         play(50, 0, 1)
+        rest(1)
         rest(0.1, 'attack')
         play(50, 0, 0.3)
         check.lock(3)

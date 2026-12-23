@@ -233,11 +233,26 @@ describe('a hum that starts later', () => {
             }
     }, 30_000)
 
-    it('becomes the room in a room that is not quiet, where its level moves a little', () => {
-        const sound = mix(noise(5, RATE, 0.004), RATE, [1, hum(4, RATE, 0.012, 100)])
+    it('that was there from the start is the room 2 seconds after a string plucked at once', () => {
+        const sound = mix(
+            noise(6, RATE, 0.0005),
+            RATE,
+            [0, hum(6, RATE, 0.004, 100)],
+            [0.2, pluck({ hertz: hz(50), sampleRate: RATE, seconds: 1.2 })]
+        )
         const read = notes(heard(listenerFor('standard'), sound))
         expect(read.length).toBeGreaterThan(50)
-        expect(read.at(-1)!.time).toBeLessThan(3.6)
+        expect(read.at(-1)!.time).toBeLessThan(4)
+    })
+
+    it('becomes the room in a room that is not quiet, where its level moves a little', () => {
+        for (const seed of [1, 2, 3]) {
+            const room = noise(6, RATE, 0.01, seed)
+            const sound = mix(room, RATE, [1, hum(5, RATE, 0.012, 300)])
+            const read = notes(heard(listenerFor('ukulele'), sound))
+            expect(read.length).toBeGreaterThan(50)
+            expect(read.at(-1)!.time).toBeLessThan(3.4)
+        }
     })
 
     it('is not a string that rings long and even, on any instrument', () => {
