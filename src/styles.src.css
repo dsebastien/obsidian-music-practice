@@ -1383,4 +1383,9 @@ video.mp-playalong-media {
     .mp-click-input .mp-click-near-ring {
         stroke: CanvasText;
     }
+
+    /* Only a background: without this it takes the color of the page. */
+    .mp-tuner-needle {
+        background: CanvasText;
+    }
 }
