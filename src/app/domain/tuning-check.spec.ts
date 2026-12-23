@@ -10,9 +10,9 @@ function checking(tuning = 'standard', precision: Precision = 'normal', referenc
     const check = new TuningCheck(tunerStrings(tuning, 'letters', false), precision, reference)
     let time = 0
     const spoken: Shown[] = []
-    const send = (state: ListeningState, frequency: number): void => {
+    const send = (state: ListeningState, frequency: number, confidence = 0.9): void => {
         time += 0.02
-        check.read({ time, frequency, state, confidence: 0.9, level: -20 })
+        check.read({ time, frequency, state, confidence, level: -20 })
         const now = check.speak(time)
         if (now) spoken.push(now)
     }
@@ -20,10 +20,15 @@ function checking(tuning = 'standard', precision: Precision = 'normal', referenc
         for (let i = 0; i < Math.round(seconds * 50); i++) send(state, 0)
     }
     /** The words shown while the pitch holds, each once in a row. */
-    const play = (midi: number, cents: number, seconds: number): (string | null)[] => {
+    const play = (
+        midi: number,
+        cents: number,
+        seconds: number,
+        confidence?: number
+    ): (string | null)[] => {
         const words: (string | null)[] = []
         for (let i = 0; i < Math.round(seconds * 50); i++) {
-            send('note', frequencyOf(midi + cents / 100, reference))
+            send('note', frequencyOf(midi + cents / 100, reference), confidence)
             const word = check.shown?.word ?? null
             if (words.at(-1) !== word || !words.length) words.push(word)
         }
@@ -221,6 +226,41 @@ describe('the word', () => {
         rest(0.1, 'unclear')
         play(45, 0, 0.3)
         expect(ticks()).toEqual([5])
+    })
+
+    it('counts a faint note for half, and only well inside the limit', () => {
+        const FAINT = 0.7
+        const held = (cents: number, seconds: number): number[] => {
+            const { play, ticks } = checking()
+            play(45, 0, 0.6)
+            play(45, cents, seconds, FAINT)
+            return ticks()
+        }
+        expect(held(0, 0.36)).toEqual([])
+        expect(held(0, 0.46)).toEqual([5])
+        expect(held(2.9, 0.46)).toEqual([5])
+        expect(held(3.1, 3)).toEqual([])
+        expect(held(-3.1, 3)).toEqual([])
+        // Between, the hold waits; over the limit, it starts again.
+        for (const [cents, ticked] of [
+            [4, [5]],
+            [6, []]
+        ] as const) {
+            const { play, ticks } = checking()
+            play(45, 0, 0.6)
+            play(45, cents, 0.2, FAINT)
+            play(45, 0, 0.3)
+            expect([cents, ticks()]).toEqual([cents, [...ticked]])
+        }
+    })
+
+    it('keeps a tick while the string dies away out of tune in the noise', () => {
+        const { play, ticks } = checking()
+        play(45, 0, 1)
+        play(45, 15, 3, 0.7)
+        expect(ticks()).toEqual([5])
+        play(45, 15, 0.6)
+        expect(ticks()).toEqual([])
     })
 
     it('does not flicker at the limit', () => {

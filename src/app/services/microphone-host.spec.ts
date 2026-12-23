@@ -67,6 +67,7 @@ describe("the microphone's worker", () => {
         tell({ type: 'listen', sampleRate: RATE, range: { lowest: 73.4, highest: 330 } })
         expect(notes(play(ringing.subarray(RATE / 2, RATE))).length).toBeGreaterThan(15)
         play(ringing.subarray(RATE))
+        play(room(0.3))
         expect(notes(play(room(1)))).toEqual([])
     })
 

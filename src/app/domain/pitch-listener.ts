@@ -38,6 +38,8 @@ export class PitchListener {
     private roomLevel: number | null
     /** What sounds since the start can be a string that rang already: `roomLevel` is its own. */
     private doubt = false
+    /** How much of a pitch the room itself has: noise has little, a hum a lot. */
+    private roomPitch: number | null = null
     private open = false
     /** The gate opened without a pluck: a hum does, and so does a very soft string. */
     private crept = false
@@ -152,10 +154,12 @@ export class PitchListener {
     }
 
     private read(): Reading {
-        const { gate, confidence: least, attack } = LISTENING
+        const { gate, confidence, faint, attack } = LISTENING
         const now = this.now
         const heard = this.detector.detect(this.ring, this.at)
-        const strong = this.passesGate(heard, now)
+        const goesOn = this.goesOn(heard)
+        const strong = this.passesGate(heard, now, goesOn)
+        const least = goesOn ? faint.confidence : confidence
         const reading = (state: Reading['state'], frequency = 0): Reading => ({
             time: now,
             frequency,
@@ -176,8 +180,8 @@ export class PitchListener {
      * Whether the sound is a string's. The level of the room is learned only while no string
      * sounds, so a steady hum, which is a perfect tone, becomes part of the room.
      */
-    private passesGate({ level, confidence }: Detection, now: number): boolean {
-        const { gate, steady } = LISTENING
+    private passesGate({ level, confidence }: Detection, now: number, goesOn: boolean): boolean {
+        const { gate, steady, faint } = LISTENING
         if (this.roomLevel === null) {
             this.roomLevel = Math.max(QUIETEST, level)
             this.doubt = true
@@ -192,7 +196,12 @@ export class PitchListener {
             this.roomLevel = level
             this.leave()
         }
-        const strong = this.open && level >= Math.max(gate.lowest, this.roomLevel + gate.stay)
+        if (!this.open) {
+            this.roomPitch ??= confidence
+            this.roomPitch += 0.05 * (confidence - this.roomPitch)
+        }
+        const stay = goesOn ? faint.stay : gate.stay
+        const strong = this.open && level >= Math.max(gate.lowest, this.roomLevel + stay)
         if (!this.open)
             this.roomLevel = Math.max(
                 QUIETEST,
@@ -200,6 +209,14 @@ export class PitchListener {
             )
         else if (!strong && now - Math.max(this.noteAt, this.pluckedAt) > gate.forget) this.leave()
         return strong
+    }
+
+    /** Whether this is still the string that sounds, over a room of noise. */
+    private goesOn({ frequency, confidence }: Detection): boolean {
+        const { faint } = LISTENING
+        const noise = this.roomPitch !== null && this.roomPitch < faint.confidence
+        if (!noise || this.smooth === null || confidence < faint.confidence) return false
+        return Math.abs(Math.log2(frequency) - this.smooth) <= faint.cents / 1200
     }
 
     private enter(crept: boolean): void {

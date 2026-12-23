@@ -159,7 +159,7 @@ export class TuningCheck {
         this.lockDone = false
     }
 
-    private note({ frequency, time }: Reading): void {
+    private note({ frequency, confidence, time }: Reading): void {
         const pitch = 69 + 12 * Math.log2(frequency / this.reference)
         const before = this.current
         const string = (this.current = this.choose(pitch))
@@ -179,7 +179,8 @@ export class TuningCheck {
         this.hold(
             string,
             off,
-            string === before && passed <= RULES.gap ? Math.min(passed, 0.05) : 0
+            string === before && passed <= RULES.gap ? Math.min(passed, 0.05) : 0,
+            confidence < LISTENING.confidence
         )
         const last = string === before ? (this.shown?.word ?? null) : null
         this.shown = {
@@ -192,12 +193,14 @@ export class TuningCheck {
     }
 
     /** The ticks: given after a hold in tune, taken back when the string is clearly out. */
-    private hold({ string }: CheckedString, off: number, passed: number): void {
+    private hold({ string }: CheckedString, off: number, passed: number, faint: boolean): void {
         const distance = Math.abs(off)
-        const inside = distance <= RULES.limit[this.precision]
-        this.insideFor = inside ? this.insideFor + passed : 0
+        const limit = RULES.limit[this.precision]
+        const inside = distance <= limit
+        const sure = !faint ? 1 : distance <= limit - RULES.faint.within ? RULES.faint.share : 0
+        this.insideFor = inside ? this.insideFor + sure * passed : 0
         this.overFor = inside ? 0 : this.overFor + passed
-        this.outsideFor = distance > RULES.out.cents ? this.outsideFor + passed : 0
+        this.outsideFor = distance > RULES.out.cents ? this.outsideFor + (faint ? 0 : passed) : 0
         if (this.isHeld) {
             this.tuned.add(string)
             this.lockDone = this.locked !== null

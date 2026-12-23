@@ -97,15 +97,27 @@ describe('the pitch of a string that is hard to read', () => {
         expect(worst(read, loose)).toBeLessThan(10)
     })
 
-    it('is not given while the noise is nearly as loud: unclear, not wrong', () => {
+    it('is given in loud noise only from a clear reading on', () => {
         const string = pluck({ hertz: 110, sampleRate: RATE, seconds: 1.3 })
         const all = heard(
             listenerFor('standard'),
             mix(noise(2.4, RATE, 0.07, 5), RATE, [1, string])
         )
         expect(notes(all).length).toBeGreaterThan(20)
-        expect(worst(notes(all), 110)).toBeLessThan(10)
-        expect(all.some((r) => r.state === 'unclear')).toBe(true)
+        const read = notes(all)
+        expect(read[0]!.confidence).toBeGreaterThan(0.8)
+        const clear = read.filter((r) => r.confidence >= 0.8)
+        expect(worst(clear, 110)).toBeLessThan(10)
+        expect(worst(read, 110)).toBeLessThan(25)
+    })
+
+    it('is followed longer into the noise once it is known', () => {
+        const string = pluck({ hertz: 110, sampleRate: RATE, seconds: 3 })
+        const read = played(mix(noise(3.6, RATE, 0.032, 5), RATE, [0.5, string]))
+        // At 6 dB over the room, as after a hum, it would end at 2.6 s.
+        expect(read.at(-1)!.time).toBeGreaterThan(2.7)
+        expect(read.some((r) => r.confidence < LISTENING.confidence)).toBe(true)
+        expect(worst(read, 110)).toBeLessThan(20)
     })
 
     it('is calm: from one reading to the next, noise moves it little', () => {
@@ -235,6 +247,17 @@ describe('the gate', () => {
         const read = louder(1.8, 0.0012)
         expect(read.length).toBeGreaterThan(25)
         expect(read.at(-1)!.time).toBeLessThan(2.1)
+    })
+
+    it('is not held open by a hum on the pitch of the string', () => {
+        const sound = mix(
+            noise(3, RATE, 0.0003),
+            RATE,
+            [0, hum(3, RATE, 0.003)],
+            [1, pluck({ hertz: 50.4, sampleRate: RATE, seconds: 0.8 })],
+            [1.8, hum(1.2, RATE, 0.0018)]
+        )
+        expect(notes(heard(listenerFor('bass'), sound)).at(-1)!.time).toBeLessThan(2.1)
     })
 
     it('stays closed then, for a hum that comes 9 dB over the room', () => {

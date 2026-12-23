@@ -18,7 +18,10 @@ export interface Reading {
     time: number
     /** In hertz, smoothed; 0 unless the state is `note`. */
     frequency: number
-    /** 0 to 1: how well the sound repeats at that frequency. */
+    /**
+     * 0 to 1: how well the sound repeats at that frequency. A note under `LISTENING.confidence` is
+     * a faint one: a string that dies away in the noise.
+     */
     confidence: number
     /** In dB under full scale, after the filters. */
     level: number
@@ -42,6 +45,12 @@ export const LISTENING = {
     filter: { highPass: 0.8, lowPass: 1500 },
     /** The least confidence of a note. Noise stays under it. */
     confidence: 0.8,
+    /**
+     * A string that dies away in noise is followed further: at a lower `confidence`, for a pitch
+     * within `cents` of the one that sounds, and down to `stay` dB over the room. Not in a room
+     * that has a pitch over that confidence itself: a hum, or voices.
+     */
+    faint: { confidence: 0.6, cents: 35, stay: 3 },
     /** The first peak over this share of the best one counts; a lower share when none is clear. */
     peak: { clear: 0.93, share: 0.9, unclearShare: 0.85 },
     /**
@@ -77,6 +86,11 @@ export const LISTENING = {
         /** In tune: this close, in cents, for `hold` seconds. */
         limit: { normal: 5, fine: 3 },
         hold: 0.8,
+        /**
+         * A faint note takes more time to be sure of: it counts for this `share` of its time, and
+         * only `within` cents inside the limit. Between, the hold waits.
+         */
+        faint: { share: 0.5, within: 2 },
         /**
          * Once close, the word stays until the string is this much further out, in cents, or over
          * the limit itself for `slackFor` seconds: then only a turn of the peg helps.
