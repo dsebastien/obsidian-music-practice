@@ -355,21 +355,30 @@ describe('diagram image settings from data.json (#51)', () => {
 describe('settingsFrom: the tuner (#49)', () => {
     it('gives the defaults to a data.json from before the tuner', () => {
         const { tuner: _tuner, ...before } = createDefaultSettings()
-        expect(settingsFrom(before).tuner).toEqual({ reference: 440, tuning: 'standard' })
+        expect(settingsFrom(before).tuner).toEqual({
+            reference: 440,
+            tuning: 'standard',
+            precision: 'normal'
+        })
     })
 
     it('keeps good values and replaces bad ones', () => {
         expect(settingsFrom({ tuner: { reference: 441.5, tuning: 'dadgad' } }).tuner).toEqual({
             reference: 441.5,
-            tuning: 'dadgad'
+            tuning: 'dadgad',
+            precision: 'normal'
         })
         expect(settingsFrom({ tuner: { reference: '432', tuning: 7 } }).tuner).toEqual({
             reference: 440,
-            tuning: 'standard'
+            tuning: 'standard',
+            precision: 'normal'
         })
-        expect(settingsFrom({ tuner: { reference: 300, tuning: 'gone' } }).tuner).toEqual({
+        expect(
+            settingsFrom({ tuner: { reference: 300, tuning: 'gone', precision: 'exact' } }).tuner
+        ).toEqual({
             reference: 440,
-            tuning: 'standard'
+            tuning: 'standard',
+            precision: 'normal'
         })
     })
 })

@@ -207,14 +207,27 @@ This document defines the core business rules. These rules MUST be respected in 
 
 ## Tuner (#49)
 
-- By ear only for now. One window (`TunerModal`), from the command and from Tune in the practice panel; closing it stops the sound, closes its audio context and gives the focus back to the button. The microphone will join the same window, between the tuning and the strings.
+- By ear and with the microphone, in one window (`TunerModal`), from the command and from Tune in the practice panel; closing it stops the sound and the microphone, closes their audio contexts and gives the focus back to the button, also when the command opened it again.
 - A played string is within 1 cent of its note (measured: 0.2). So the tuner never plays through the sound engines (sound pack up to 11 cents off and moving, built-in soundfont up to 8, light player up to 13): it plays the library's `pluckedString` at a corrected rate (`pluckRate`), with no room. Volume and Guitar sound of Settings → Playback apply; overdrive plays clean (it hides the beats). `tuner.spec.ts` measures every string of every named tuning, so a change of the library's string fails there.
 - The reference A is 400 to 480 Hz, to 0.1 Hz, 440 by default. It and the last tuning played are kept in the settings (`tuner`), changed only in the window; a bad stored value gives the default, on its own.
 - Tunings and their names come from the library (`tunings()`), never from a list of ours. The strings go low to high, high to low for a left-handed player; notes in the reader's naming, spelled as the tuning writes them.
-- What changes from one tuning to another is said only between tunings of one instrument with as many strings, and from the tuning the instrument has: the stored one on opening, then the last one with a string played. Looking through the list moves neither it nor the stored tuning.
+- What changes from one tuning to another is said only between tunings of one instrument with as many strings, and from the tuning the instrument has: the stored one on opening, then the last one with a string played, or in tune with the microphone. It is always read from the settings, so a sync while the window is open counts. Looking through the list moves neither it nor the stored tuning, nor does a string pressed at volume 0 (raised while the string is on, it counts).
 - No string is ever asked to move by more than 5 semitones: then no list of moves. A string an octave or more away: the line says that the tuning needs other strings (certain); 6 to 11 semitones: nothing (the data can't say which strings are on).
 - The window says that Sound doesn't apply (and that an overdriven guitar plays clean), and, while a string is on, that the volume is at 0. A pressed button has a frame too, not only a color.
 - One tuner at a time: a window that closes late (a phone, after its animation) leaves the focus to the newer one.
+
+### With the microphone (#49, #153)
+
+- Nothing asks for the microphone before the user presses its button. No sound is recorded, stored or sent; the input is never routed to an output (the worklet has none). Echo cancellation, noise suppression and automatic gain are off.
+- Every level, time and limit is in `LISTENING` (`domain/listening.ts`). They come from computed and sampled strings, not from a real instrument: correct them there.
+- In tune: within 5 cents (Fine: 3, stored as `tuner.precision`), held 800 ms in one ringing (a gap up to 250 ms is the same one). Close but not held is "Almost"; the word stays up to 1.5 cents further out, and a new word waits 200 ms.
+- The string is the nearest one up to 35 % of the way to the next string (then kept up to 40 %); outside the lowest and the highest, the distance to the neighbor on the other side counts. Between them: the note and "Which string?". Two strings with one note: a pluck after the tick is the other one. With the microphone on, a string's button keeps the tuner to it, a second press frees it.
+- A tick goes with another tuning, with a change from Normal to Fine, and when the string is over 10 cents out for 500 ms.
+- The microphone reads against A = 440 Hz (`TuningCheck` takes the reference as a parameter); the window says so when the tones have another one.
+- Read less exactly, and said in the window: strings under E1 (a 5-string bass, which the library doesn't have yet); with Fine, every string of a bass and guitar strings under D2.
+- A tone of the tuner is never read: the microphone drops the sound while it plays and 300 ms after. Turning the microphone on stops a tone.
+- Closing gives everything back (tracks, worklet, worker, context, URLs, timer), also in the middle of a start. Each opening is a session; a late answer to an old one is given back at once.
+- The last value stays 1 s in grey, then goes. A screen reader hears the string and the word only when they changed and stayed 1 s ("In tune" at once). The word and a shape carry the state, not the color alone.
 
 ## Translations (#112, #50)
 

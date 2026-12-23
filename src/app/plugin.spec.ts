@@ -4,7 +4,9 @@ import { Menu } from 'obsidian'
 import type { App, PluginManifest } from 'obsidian'
 import { MusicPracticePlugin } from './plugin'
 import { DEFAULT_SETTINGS, createDefaultSettings } from './types/plugin-settings.intf'
+import type { PluginSettings } from './types/plugin-settings.intf'
 import { TunerModal } from './ui/tuner-modal'
+import type { TunerDeps } from './ui/tuner-modal'
 
 /** A test double typed as what it stands in for (it only has what the code under test reads). */
 const fake = <T>(value: unknown): T => value as T
@@ -143,6 +145,18 @@ describe('the tuner window (#49)', () => {
         expect(second.focused).toBe(1)
     })
 
+    test('opened again by its command, it still gives the focus back to its first button', () => {
+        const { plugin, windows, button } = setUp()
+        const tune = button()
+        plugin.openTuner(fake<HTMLElement>(tune))
+        plugin.openTuner()
+        // A phone: the first one closes after its animation.
+        windows[0]!.onClose()
+        expect(tune.focused).toBe(0)
+        windows[1]!.onClose()
+        expect(tune.focused).toBe(1)
+    })
+
     test('closes when the plugin unloads', () => {
         const { plugin, did } = setUp()
         plugin.openTuner()
@@ -157,6 +171,45 @@ describe('the tuner window (#49)', () => {
             draft.playback.volume = 30
         })
         expect(did).toEqual(['open 1', '0.3'])
+    })
+})
+
+describe('what the tuner window is given (#49)', () => {
+    afterEach(() => mock.restore())
+
+    /** The window's own parts, as the plugin made them. */
+    async function given(change: (draft: PluginSettings) => void): Promise<TunerDeps> {
+        spyOn(TunerModal.prototype, 'open').mockImplementation(() => {})
+        const plugin = Object.assign(
+            new MusicPracticePlugin(fake<App>({}), fake<PluginManifest>({})),
+            {
+                app: { workspace: { getLeavesOfType: () => [] } },
+                saveData: (): Promise<void> => Promise.resolve()
+            }
+        )
+        plugin.openTuner()
+        await plugin.updateSettings(change)
+        return Reflect.get(Reflect.get(plugin, 'tuner') as object, 'deps') as TunerDeps
+    }
+
+    test('is the volume and the guitar of Settings → Playback, read when needed', async () => {
+        const deps = await given((draft) => {
+            draft.playback.volume = 0
+            draft.playback.guitar = 'overdrive'
+        })
+        expect(deps.volume()).toBe(0)
+        expect(deps.guitar()).toBe('overdrive')
+    })
+
+    test('is a microphone that is off until it is opened', async () => {
+        const deps = await given(() => {})
+        const states: string[] = []
+        const microphone = deps.microphone(fake<Window>({ clearTimeout: () => {} }), {
+            state: (state) => states.push(state),
+            readings: () => {}
+        })
+        microphone.close()
+        expect(states).toEqual([])
     })
 })
 

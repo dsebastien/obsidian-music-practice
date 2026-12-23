@@ -20,7 +20,9 @@ Code: `src/app/domain/`. Pure TypeScript, no Obsidian imports; rules in `Busines
 - **Template render** (`template-render.ts`): `renderTemplate` (a Templater template without its scripts), `fillSection`.
 - **Notation notes** (`notation-note.ts`): what chord and scale notes get from the notation library (frets and fingers text, the empty block, property names), `chordFromNotes`; **Notation layout** (`notation-layout.ts`): the default orientation and hand.
 - **Panel** (`panel.ts`): the practice panel's list and what Log this session sends.
-- **Tuner** (`tuner.ts`): the strings of a tuning, the reference A, what changes between two tunings, the exact speed of a string's tone.
+- **Tuner** (`tuner.ts`): the strings of a tuning, the reference A, what changes between two tunings, the exact speed of a string's tone, the strings the microphone reads less exactly.
+- **Listening** (`listening.ts`): the `Reading`, and `LISTENING`, every number of the microphone and the tuner's needle; `pitch-detector.ts` (one window → frequency and confidence: normalized autocorrelation with fft.js), `pitch-listener.ts` (sound → readings: filters, plucks, the level of the room, jumps, smoothing).
+- **Tuning check** (`tuning-check.ts`): readings → the string, its distance, the word, the ticks, the next string, what to speak.
 - **Metronome** (`metronome.ts`): tempo bounds, click kinds, the speed trainer's BPM, tap tempo.
 - **Drill** (`drill.ts`): chord pairs, pair titles, best and last counts.
 - **Undo** (`undo.ts`): the record a log keeps (keys before and after, the session note, `reused` for a run again) and what undoing restores or refuses; `mergeChanges` (a Keep or Drop on top of the log).

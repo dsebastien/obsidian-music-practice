@@ -1,0 +1,211 @@
+/**
+ * What the tuner says of what it hears (#49): which string sounds, how far it is from its note,
+ * the word for it, and the strings that are done. Pure: the time is the readings' own.
+ */
+import { LISTENING } from './listening'
+import type { Precision, Reading } from './listening'
+import { DEFAULT_REFERENCE } from './tuner'
+
+const RULES = LISTENING.tuner
+
+export interface CheckedString {
+    string: number
+    midi: number
+}
+
+export type TunerWord = 'low' | 'high' | 'almost' | 'inTune'
+
+export interface Shown {
+    /** The string read; null when the pitch is too far from every one: "Which string?". */
+    string: number | null
+    /** The nearest note to what sounds. */
+    midi: number
+    /** From the string's note, within the needle's reach; null without a string. */
+    cents: number | null
+    /** Null until it has settled. */
+    word: TunerWord | null
+    /** The sound stopped: this is the last value. */
+    held: boolean
+}
+
+/** How far a pitch is from a string: 1 is the next string on that side, or on the other one. */
+function shareOf(pitch: number, midi: number, all: readonly CheckedString[]): number {
+    const gaps = all.map((s) => s.midi - midi).filter((gap) => gap !== 0)
+    const side = gaps.filter((gap) => gap > 0 === pitch > midi)
+    const next = Math.min(...(side.length ? side : gaps).map(Math.abs), 12)
+    return Math.abs(pitch - midi) / next
+}
+
+export class TuningCheck {
+    /** What to show; null when there is nothing to say yet, or any more. */
+    shown: Shown | null = null
+    /** A sound goes on with no clear note. */
+    unclear = false
+    readonly tuned = new Set<number>()
+
+    private locked: CheckedString | null = null
+    private current: CheckedString | null = null
+    /** A new pluck may be another string with the same note. */
+    private plucked = true
+    private noteAt = -Infinity
+    private unclearSince: number | null = null
+    private insideFor = 0
+    private outsideFor = 0
+    private coming: { word: TunerWord; since: number } | null = null
+    private spoken = ''
+    private speaking: { key: string; since: number } | null = null
+
+    /** `strings` in the order to tune them. */
+    constructor(
+        private readonly strings: readonly CheckedString[],
+        private precision: Precision,
+        private readonly reference = DEFAULT_REFERENCE
+    ) {}
+
+    get lockedString(): number | null {
+        return this.locked?.string ?? null
+    }
+
+    /** The next string to tune; null when all are done. */
+    get next(): number | null {
+        return this.strings.find((s) => !this.tuned.has(s.string))?.string ?? null
+    }
+
+    /** Keeps to this string, whatever sounds; null lets the tuner find it. */
+    lock(string: number | null): void {
+        this.locked = this.strings.find((s) => s.string === string) ?? null
+        this.clear()
+    }
+
+    /** A finer limit takes the ticks away: they were given for the other one. */
+    setPrecision(precision: Precision): void {
+        if (precision === this.precision) return
+        this.precision = precision
+        if (precision === 'fine') this.tuned.clear()
+        this.clear()
+    }
+
+    /** Forgets what sounded, not the ticks. */
+    clear(): void {
+        this.shown = this.current = this.unclearSince = this.coming = this.speaking = null
+        this.unclear = false
+        this.plucked = true
+        this.noteAt = -Infinity
+        this.insideFor = this.outsideFor = 0
+    }
+
+    read(reading: Reading): void {
+        if (reading.state === 'note') this.note(reading)
+        else this.silence(reading)
+    }
+
+    /**
+     * What to speak now, once: the string or the word changed, and stayed. "In tune" was held
+     * already, so it is spoken at once.
+     */
+    speak(time: number): Shown | null {
+        const { shown } = this
+        if (!shown || shown.held || (shown.string !== null && !shown.word)) return null
+        const key = [shown.string ?? shown.midi, shown.word].join()
+        if (key === this.spoken) {
+            this.speaking = null
+            return null
+        }
+        if (this.speaking?.key !== key) this.speaking = { key, since: time }
+        if (shown.word !== 'inTune' && time - this.speaking.since < RULES.settle.spoken) return null
+        this.spoken = key
+        return shown
+    }
+
+    private silence({ state, time }: Reading): void {
+        this.plucked = true
+        this.unclearSince = state === 'unclear' ? (this.unclearSince ?? time) : null
+        const silent = time - this.noteAt
+        if (this.shown && silent > RULES.held.after + RULES.held.keep) {
+            this.shown = this.current = this.coming = this.speaking = null
+        } else if (this.shown && silent > RULES.held.after && !this.shown.held)
+            this.shown = { ...this.shown, held: true }
+        this.unclear =
+            !this.shown && this.unclearSince !== null && time - this.unclearSince >= RULES.unclear
+    }
+
+    private note({ frequency, time }: Reading): void {
+        const pitch = 69 + 12 * Math.log2(frequency / this.reference)
+        const before = this.current
+        const string = (this.current = this.choose(pitch))
+        const passed = time - this.noteAt
+        this.noteAt = time
+        this.plucked = this.unclear = false
+        this.unclearSince = null
+        if (string !== before || passed > RULES.gap) this.insideFor = this.outsideFor = 0
+        const midi = Math.round(pitch)
+        if (!string) {
+            this.coming = null
+            this.shown = { string: null, midi, cents: null, word: null, held: false }
+            return
+        }
+        const off = 100 * (pitch - string.midi)
+        this.hold(
+            string,
+            off,
+            string === before && passed <= RULES.gap ? Math.min(passed, 0.05) : 0
+        )
+        const last = string === before ? (this.shown?.word ?? null) : null
+        this.shown = {
+            string: string.string,
+            midi,
+            cents: Math.max(-RULES.needle, Math.min(RULES.needle, off)),
+            word: this.word(off, last, time),
+            held: false
+        }
+    }
+
+    /** The ticks: given after a hold in tune, taken back when the string is clearly out. */
+    private hold({ string }: CheckedString, off: number, passed: number): void {
+        const distance = Math.abs(off)
+        this.insideFor = distance <= RULES.limit[this.precision] ? this.insideFor + passed : 0
+        this.outsideFor = distance > RULES.out.cents ? this.outsideFor + passed : 0
+        if (this.isHeld) this.tuned.add(string)
+        else if (this.outsideFor >= RULES.out.seconds - 1e-6) this.tuned.delete(string)
+    }
+
+    private get isHeld(): boolean {
+        return this.insideFor >= RULES.hold - 1e-6
+    }
+
+    /** `last` is the word this string has now. */
+    private word(off: number, last: TunerWord | null, time: number): TunerWord | null {
+        if (this.isHeld) {
+            this.coming = null
+            return 'inTune'
+        }
+        const close = last === 'almost' || last === 'inTune'
+        const limit = RULES.limit[this.precision] + (close ? RULES.slack : 0)
+        const word =
+            Math.abs(off) > limit ? (off < 0 ? 'low' : 'high') : last === 'inTune' ? last : 'almost'
+        if (word === last) {
+            this.coming = null
+            return last
+        }
+        if (this.coming?.word !== word) this.coming = { word, since: time }
+        if (time - this.coming.since < RULES.settle.word) return last
+        this.coming = null
+        return word
+    }
+
+    private choose(pitch: number): CheckedString | null {
+        if (this.locked) return this.locked
+        const { current, strings } = this
+        const share = (s: CheckedString): number => shareOf(pitch, s.midi, strings)
+        if (current && share(current) <= RULES.keep) {
+            // Two strings with one note: a pluck after the tick is the other one.
+            const twin = this.plucked && this.tuned.has(current.string)
+            const other = twin
+                ? strings.find((s) => s.midi === current.midi && !this.tuned.has(s.string))
+                : undefined
+            return other ?? current
+        }
+        const near = strings.filter((s) => share(s) <= RULES.own)
+        return near.find((s) => !this.tuned.has(s.string)) ?? near[0] ?? null
+    }
+}

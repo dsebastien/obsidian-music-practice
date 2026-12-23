@@ -47,7 +47,7 @@ A chord chart with its chord diagrams, lighting the chord that plays:
 - **Practice next**: everything ranked by priority, staleness, BPM gap and what it unlocks.
 - **Practice panel**: the timer, your session list from a plan, BPM nudges, the metronome, Log this session.
 - **Metronome and speed trainer**: seven click sounds, an accent pattern you click per beat (7/8 as 2+2+3, a backbeat), silent bars to test your time, subdivisions, tap tempo, a count-in and a beat flash, and the meter of the piece you practice. The speed trainer steps up to the note's target BPM, and Save BPM keeps the tempo you reached.
-- **Tuner by ear**: the open strings of any named tuning for guitar, bass and ukulele, each one in a loop at its exact pitch, with your own reference A. It says what to change from one tuning to the next.
+- **Tuner**: with the microphone, a needle and one word say which way to turn, and each string gets its tick; no sound leaves your device. Or by ear: the open strings of any named tuning for guitar, bass and ukulele, each one in a loop at its exact pitch, with your own reference A. It says what to change from one tuning to the next.
 - **Practice a progression in time**: a song's chords, one a bar or as its chart's bar lines say, as a backing loop with a click, a count-in and the speed trainer, to practice the changes or to solo over them. Save BPM keeps the tempo you reached.
 - **Play along with a recording**: a song's audio or video file of your vault, with an A-B loop, the speed from 50 % to 125 % without a pitch change, its sections to jump to or loop, and a count-in before each pass. Save BPM keeps the tempo you reached.
 - **Chord change drills**: count the changes between two chords in a minute. Your best and last counts go on the pair's note.
@@ -111,7 +111,7 @@ Then follow the [getting started guide](https://dsebastien.github.io/obsidian-mu
 
 ## Network use
 
-The plugin makes no network request by itself. The only network use is the optional sound pack, downloaded when you click **Download** in **Settings → Playback → Sound pack**. The files come from jsDelivr (`cdn.jsdelivr.net`), the public CDN of npm packages, from the package `@dsebastien/music-notation-sounds` at a fixed version. Nothing about you or your vault is sent: it's a plain file download. Every file is checked (its size and SHA-256 hash) before it's saved.
+The microphone is used only by the [tuner](docs/usage.md#with-the-microphone), only after you turn it on there; no sound is recorded, stored or sent. The plugin makes no network request by itself. The only network use is the optional sound pack, downloaded when you click **Download** in **Settings → Playback → Sound pack**. The files come from jsDelivr (`cdn.jsdelivr.net`), the public CDN of npm packages, from the package `@dsebastien/music-notation-sounds` at a fixed version. Nothing about you or your vault is sent: it's a plain file download. Every file is checked (its size and SHA-256 hash) before it's saved.
 
 ## Development
 
@@ -122,6 +122,8 @@ Built with Bun and TypeScript from my [Obsidian plugin template](https://github.
 MIT License, see [LICENSE](./LICENSE).
 
 The plugin embeds, unmodified: [alphaTab](https://github.com/CoderLine/alphaTab) (MPL-2.0), the [Bravura](https://github.com/steinbergmedia/bravura) music font (SIL Open Font License 1.1) and the SONiVOX soundfont shipped with alphaTab (Apache-2.0). Their notices and license texts are at the end of `main.js`.
+
+It also embeds [fft.js](https://github.com/indutny/fft.js) (MIT), which the tuner's microphone uses.
 
 The optional sound pack is not embedded: it's [GeneralUser GS](https://www.schristiancollins.com/generaluser) 2.0.3 by S. Christian Collins (GeneralUser GS License v2.0), downloaded only when you ask for it (see [Network use](#network-use)).
 

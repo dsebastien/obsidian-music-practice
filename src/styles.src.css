@@ -682,6 +682,7 @@ video.mp-playalong-media {
 .mp-tuner-string.mp-tuner-string {
     @apply flex h-auto flex-col items-center justify-center gap-0.5 px-1 py-2;
     min-height: 4rem;
+    border-radius: var(--radius-m);
 }
 
 .mp-tuner-note {
@@ -699,6 +700,128 @@ video.mp-playalong-media {
        background. Inside the button: the focus ring is around it. */
     outline: 2px solid var(--text-normal);
     outline-offset: -2px;
+}
+
+/* The microphone (#49): the needle, its word, what is next. The rows keep their height, so that
+   nothing moves while a string rings. */
+.mp-tuner-listen {
+    @apply flex flex-col gap-2;
+}
+
+.mp-tuner-mic {
+    @apply self-start;
+}
+
+.mp-tuner-status {
+    @apply font-semibold;
+}
+
+.mp-tuner-status:empty,
+.mp-tuner-listen .mp-tuner-choices:empty,
+.mp-tuner-display:empty,
+.mp-tuner-notes:empty {
+    @apply -mt-2;
+}
+
+.mp-tuner-display {
+    @apply flex flex-col gap-2;
+}
+
+.mp-tuner-title {
+    @apply text-xl leading-tight font-semibold;
+    min-height: 1lh;
+}
+
+.mp-tuner-heard,
+.mp-tuner-advice {
+    color: var(--text-muted);
+    min-height: 1lh;
+}
+
+/* From 50 cents too low to 50 cents too high, with the part that is in tune. */
+.mp-tuner-scale {
+    @apply relative overflow-hidden;
+    height: 2.5rem;
+    border: 1px solid var(--background-modifier-border-hover);
+    border-radius: var(--radius-s);
+}
+
+.mp-tuner-zone {
+    @apply absolute inset-y-0;
+    left: calc(50% - var(--mp-tuner-zone));
+    width: calc(2 * var(--mp-tuner-zone));
+    border-inline: 1px solid var(--text-muted);
+    background: var(--background-modifier-hover);
+}
+
+.mp-tuner-needle {
+    @apply absolute inset-y-0;
+    width: 4px;
+    left: calc(50% - 2px + var(--mp-tuner-at, 0) * (50% - 2px));
+    background: var(--text-normal);
+    transition: left 60ms linear;
+}
+
+.mp-tuner-needle.is-off {
+    @apply invisible;
+}
+
+.is-in-tune > .mp-tuner-scale > .mp-tuner-zone {
+    background: var(--color-green);
+}
+
+.is-held > .mp-tuner-title,
+.is-held > .mp-tuner-heard,
+.is-held > .mp-tuner-scale,
+.is-held > .mp-tuner-word,
+.is-held > .mp-tuner-advice {
+    @apply opacity-50;
+}
+
+.mp-tuner-word {
+    @apply flex items-center gap-2 text-2xl leading-tight font-semibold;
+    min-height: 1lh;
+}
+
+.mp-tuner-shape {
+    @apply text-base;
+}
+
+/* The string that sounds: a dashed frame. One that is in tune: its tick. */
+.mp-tuner-string.mp-tuner-string.is-heard {
+    outline: 2px dashed var(--text-normal);
+    outline-offset: -2px;
+}
+
+.mp-tuner-string.mp-tuner-string.is-heard[aria-pressed='true'] {
+    outline-style: solid;
+}
+
+.mp-tuner-done {
+    @apply text-xs font-semibold;
+}
+
+.is-listening .mp-tuner-done {
+    min-height: 1lh;
+}
+
+.mp-tuner-done:not(:empty)::before {
+    content: '✓ ';
+}
+
+.mp-tuner-notes {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+.mp-tuner-notes p {
+    @apply m-0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mp-tuner-needle {
+        transition: none;
+    }
 }
 
 .mp-tuner-reference {
@@ -726,6 +849,7 @@ video.mp-playalong-media {
 /* A finger needs 44 px. */
 @media (pointer: coarse) {
     .mp-panel-tune.mp-panel-tune,
+    .mp-tuner-mic.mp-tuner-mic,
     .mp-tuner-choices.mp-tuner-choices button,
     .mp-tuner-other.mp-tuner-other input,
     .mp-tuner .mp-tuner-tuning.mp-tuner-tuning {

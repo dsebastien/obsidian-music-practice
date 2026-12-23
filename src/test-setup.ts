@@ -180,3 +180,5 @@ void mock.module('obsidian', () => ({
 void mock.module('virtual:alphatab-script', () => ({ default: '' }))
 void mock.module('virtual:alphatab-font', () => ({ default: 'data:font/woff2;base64,' }))
 void mock.module('virtual:alphatab-soundfont', () => ({ default: '' }))
+void mock.module('virtual:microphone-worker', () => ({ default: '' }))
+void mock.module('virtual:microphone-worklet', () => ({ default: '' }))

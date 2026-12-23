@@ -13,6 +13,7 @@ import {
     STYLES_OUT,
     STYLES_SRC,
     bundleOptions,
+    microphoneScript,
     readChangelogDefine,
     sourcemapFor,
     thirdPartyNotices
@@ -146,6 +147,9 @@ describe('third-party notices', () => {
             'SONiVOX soundfont (sonivox.sf3) (Apache-2.0)',
             'Music notation (@dsebastien/music-notation ',
             'Immer (immer ',
+            // In the text of the microphone's worker, which the metafile can't see into.
+            'fft.js (fft.js 4.0.4, MIT)',
+            'Copyright Fedor Indutny, 2017.',
             'tonal 6.',
             '@tonaljs/core ',
             // chords-db voicing data, embedded in the library's dist: named by its notices file.
@@ -158,6 +162,38 @@ describe('third-party notices', () => {
         // Some bun-types say the metafile is its JSON text: read the same.
         expect(await thirdPartyNotices(JSON.stringify(metafile))).toBe(notices)
     }, 120_000)
+
+    test("the microphone's worker is one script that holds what it needs, and only fft.js", async () => {
+        const script = await microphoneScript('microphone-worker', true)
+        expect(script).not.toMatch(/\b(?:import|require|export)\s*[({'"]/)
+        // Run as a worker does: a range, then sound, give readings.
+        const answers: unknown[] = []
+        const self = {
+            onmessage: null as ((event: { data: unknown }) => void) | null,
+            postMessage: (answer: unknown) => answers.push(answer)
+        }
+        new Function('self', script)(self)
+        const { port1, port2 } = new MessageChannel()
+        const range = { lowest: 82, highest: 330 }
+        self.onmessage!({ data: { type: 'listen', sampleRate: 48000, range, sound: port1 } })
+        expect(answers).toEqual([[]])
+        port1.onmessage!({
+            data: Float32Array.from({ length: 9600 }, () => Math.random())
+        } as MessageEvent)
+        port2.close()
+        expect((answers[1] as unknown[]).length).toBeGreaterThan(3)
+        const { metafile } = await Bun.build({
+            entrypoints: ['src/app/services/microphone-worker.ts'],
+            metafile: true
+        })
+        const packages = Object.keys((metafile as { inputs: object }).inputs).filter((path) =>
+            path.includes('node_modules')
+        )
+        expect(packages).toEqual(['node_modules/fft.js/lib/fft.js'])
+        const worklet = await microphoneScript('microphone-worklet', true)
+        expect(worklet).toContain('music-practice-microphone')
+        expect(worklet.length).toBeLessThan(2000)
+    })
 
     test('a build without a metafile fails instead of shipping without notices', async () => {
         await expect(thirdPartyNotices(undefined)).rejects.toThrow('no metafile')

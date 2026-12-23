@@ -134,6 +134,48 @@ const alphaTabAssets: import('bun').BunPlugin = {
     }
 }
 
+/** What runs off the main thread for the microphone (#153): `src/app/services/<name>.ts`. */
+const MICROPHONE_SCRIPTS = ['microphone-worker', 'microphone-worklet'] as const
+
+/**
+ * One of them as text: main.js is the only script a release ships, so they start from a blob URL.
+ * Built before the bundle, never from inside it.
+ */
+export async function microphoneScript(
+    name: (typeof MICROPHONE_SCRIPTS)[number],
+    prod: boolean
+): Promise<string> {
+    const { success, outputs, logs } = await Bun.build({
+        entrypoints: [`${SRC}/app/services/${name}.ts`],
+        format: 'iife',
+        target: 'browser',
+        minify: prod,
+        sourcemap: 'none'
+    })
+    const [script] = outputs
+    if (!success || !script) throw new Error(`${name} did not build:\n${logs.join('\n')}`)
+    return script.text()
+}
+
+async function microphoneAssets(prod: boolean): Promise<import('bun').BunPlugin> {
+    const scripts = new Map<string, string>()
+    for (const name of MICROPHONE_SCRIPTS)
+        scripts.set(`virtual:${name}`, await microphoneScript(name, prod))
+    return {
+        name: 'microphone-assets',
+        setup(build) {
+            build.onResolve({ filter: /^virtual:microphone-/ }, (args) => ({
+                path: args.path,
+                namespace: 'microphone'
+            }))
+            build.onLoad({ filter: /.*/, namespace: 'microphone' }, (args) => ({
+                contents: `export default ${JSON.stringify(scripts.get(args.path))}`,
+                loader: 'js'
+            }))
+        }
+    }
+}
+
 /** The Bravura music font (OFL), embedded with alphaTab: the symbols of scores. */
 const BRAVURA: FixedNotice = {
     name: 'Bravura music font',
@@ -156,13 +198,16 @@ const SONIVOX: FixedNotice = {
  * node_modules input, transitive ones included, gets its license file, and a package without one
  * fails the build unless a bundled library's THIRD_PARTY_LICENSES.md names it. The virtual
  * alphaTab modules say what they embed: alphaTab unmodified (MPL-2.0), the Bravura font (OFL) and
- * the sonivox soundfont (Apache-2.0).
+ * the sonivox soundfont (Apache-2.0). The microphone's worker embeds fft.js (MIT).
  */
 export const NOTICES: NoticesConfig = {
     virtualInputs: {
         'alphatab:virtual:alphatab-script': { package: '@coderline/alphatab' },
         'alphatab:virtual:alphatab-font': { notices: [BRAVURA] },
-        'alphatab:virtual:alphatab-soundfont': { notices: [SONIVOX] }
+        'alphatab:virtual:alphatab-soundfont': { notices: [SONIVOX] },
+        'microphone:virtual:microphone-worker': { package: 'fft.js' },
+        // The plugin's own code.
+        'microphone:virtual:microphone-worklet': {}
     },
     descriptions: {
         '@coderline/alphatab': {
@@ -173,11 +218,17 @@ export const NOTICES: NoticesConfig = {
             title: 'Music notation',
             what: 'notation blocks; its license, then those of the libraries it bundles'
         },
+        'fft.js': {
+            title: 'fft.js',
+            what: "finds the pitch of a string in the tuner's microphone. Source: https://github.com/indutny/fft.js"
+        },
         'immer': { title: 'Immer', what: 'immutable settings updates' }
     },
     // Published without a LICENSE file; both say MIT and come from the tonal monorepo
     // (https://github.com/tonaljs/tonal, by danigb), whose license tonal ships.
     extraLicenseFiles: {
+        // Its license is a section of its README.
+        'fft.js': ['licenses/fft.js.txt'],
         '@tonaljs/progression': ['node_modules/tonal/LICENSE'],
         '@tonaljs/rhythm-pattern': ['node_modules/tonal/LICENSE']
     },
@@ -208,7 +259,7 @@ export async function bundleOptions(prod: boolean, outdir = DIST): Promise<Build
         entrypoints: [`${SRC}/main.ts`],
         outdir,
         external: EXTERNAL_MODULES,
-        plugins: [alphaTabAssets],
+        plugins: [alphaTabAssets, await microphoneAssets(prod)],
         format: 'cjs',
         target: 'node',
         define: await readChangelogDefine(),

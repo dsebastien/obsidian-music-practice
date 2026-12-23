@@ -15,6 +15,54 @@ export const tunerFr: Translation<typeof tunerEn> = {
     'tuner.stringNumber': 'Corde {string}',
     'tuner.error.noWebAudio': "Cet appareil n'a pas de Web Audio : l'accordeur ne peut pas jouer.",
 
+    // Le micro
+    'tuner.mic': 'Micro',
+    'tuner.mic.turnOn': 'Activer le micro',
+    'tuner.mic.turnOff': 'Couper le micro',
+    'tuner.mic.private': "Aucun son ne quitte cet appareil, et rien n'est enregistré.",
+    'tuner.mic.asking': "Autorisez le micro si l'appareil le demande.",
+    'tuner.mic.refused':
+        "Le micro a été refusé. Autorisez-le pour cette application dans les réglages de l'appareil, puis activez-le de nouveau.",
+    'tuner.mic.noDevice': 'Aucun micro trouvé. Branchez-en un, puis activez-le de nouveau.',
+    'tuner.mic.inUse':
+        'Une autre application utilise peut-être le micro. Fermez-la, puis réessayez.',
+    'tuner.mic.unavailable':
+        "L'accordeur ne peut pas écouter ici. Vous pouvez accorder à l'oreille : sélectionnez une corde.",
+    'tuner.mic.gone': "Le micro n'est plus là. Rebranchez-le, puis activez-le.",
+    'tuner.mic.suspended': "L'appareil a mis le son en pause.",
+    'tuner.mic.resume': 'Écouter de nouveau',
+    'tuner.mic.reference': 'Le micro se règle sur La = {own} Hz, pas sur {hertz} Hz.',
+
+    // Ce qu'il entend
+    'tuner.listen.pluck': 'Jouez une corde',
+    'tuner.listen.unclear': 'Pas de note claire',
+    'tuner.listen.unclear.do': 'Jouez une seule corde.',
+    'tuner.listen.playing': 'Écoute en pause',
+    'tuner.listen.playing.do': 'La corde joue.',
+    'tuner.listen.which': 'Quelle corde ?',
+    'tuner.listen.which.do': 'Sélectionnez votre corde.',
+    'tuner.listen.heard': 'Entendu : {note}',
+    'tuner.listen.hint':
+        "Sélectionnez une corde pour n'accorder qu'elle, par exemple une corde neuve. Sélectionnez-la encore et l'accordeur trouve la corde lui-même.",
+    'tuner.word.low': 'Trop bas',
+    'tuner.word.low.do': 'Tendez la corde.',
+    'tuner.word.high': 'Trop haut',
+    'tuner.word.high.do': 'Détendez la corde.',
+    'tuner.word.almost': 'Presque',
+    'tuner.word.almost.do': 'Laissez-la sonner, ou rejouez-la.',
+    'tuner.word.inTune': 'Accordé',
+    'tuner.spoken': '{string} : {word}.',
+    'tuner.next': 'Ensuite : {string}',
+    'tuner.next.none': 'Toutes les cordes sont accordées.',
+    'tuner.hear': 'Écouter {string}',
+    'tuner.hear.stop': 'Arrêter le son',
+    'tuner.precision': 'Précision',
+    'tuner.precision.normal': 'Normale ({cents} cents)',
+    'tuner.precision.fine': 'Fine ({cents} cents)',
+    'tuner.weak.normal': 'Lecture moins exacte, car très grave : {strings}.',
+    'tuner.weak.fine': "La précision fine n'est pas fiable sur {strings}.",
+    'tuner.weak.fineBass': "La précision fine n'est pas fiable sur une basse.",
+
     // Le la de référence
     'tuner.reference': 'La de référence',
     'tuner.reference.hertz': '{hertz} Hz',

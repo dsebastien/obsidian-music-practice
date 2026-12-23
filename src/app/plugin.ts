@@ -194,6 +194,9 @@ import {
 } from './domain/simpler-chart'
 import { TunerModal } from './ui/tuner-modal'
 import { TunerTone } from './services/tuner-tone'
+import { Microphone } from './services/microphone'
+import microphoneWorker from 'virtual:microphone-worker'
+import microphoneWorklet from 'virtual:microphone-worklet'
 import { SimplifyChartModal, type SimplifyChartEntry } from './ui/simplify-chart-modal'
 import { readChordName, titleOfName } from './domain/chord-name'
 import type { ClickLayout } from './ui/click-input'
@@ -1836,6 +1839,8 @@ export class MusicPracticePlugin extends Plugin {
 
     /** The tuner (#49), one at a time: from its command, or from a button that gets the focus back. */
     openTuner(opener: HTMLElement | null = null): void {
+        // Opened again from its command: the button of the window before still gets the focus back.
+        const from = opener ?? this.tuner?.opener ?? null
         this.tuner?.close()
         const sound = {
             volume: () => volumeOf(this.settings.playback),
@@ -1852,9 +1857,15 @@ export class MusicPracticePlugin extends Plugin {
                 naming: () => namingOf(this.settings.notationLayout.naming) ?? 'letters',
                 leftHanded: () => this.settings.notationLayout.leftHanded,
                 ...sound,
-                tone: (win) => new TunerTone(win, sound)
+                tone: (win) => new TunerTone(win, sound),
+                microphone: (win, events) =>
+                    new Microphone(
+                        win,
+                        { worker: microphoneWorker, worklet: microphoneWorklet },
+                        events
+                    )
             },
-            opener,
+            from,
             () => {
                 // A phone closes a window after its animation: another one may be open by then.
                 if (this.tuner !== tuner) return false

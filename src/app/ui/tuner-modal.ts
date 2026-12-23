@@ -12,8 +12,11 @@ import {
 } from '../domain/tuner'
 import type { TunerSettings } from '../domain/tuner'
 import type { GuitarSound } from '../domain/playback'
+import type { TunerString } from '../domain/tuner'
 import type { TunerTone } from '../services/tuner-tone'
 import { t } from '../i18n/i18n'
+import { TunerListening } from './tuner-listening'
+import type { TunerListeningDeps } from './tuner-listening'
 
 export interface TunerDeps {
     settings: () => TunerSettings
@@ -28,6 +31,8 @@ export interface TunerDeps {
     tone: (
         win: Window
     ) => Pick<TunerTone, 'play' | 'stop' | 'setReference' | 'setVolume' | 'destroy'>
+    /** The microphone of this window; nothing is asked before the user turns it on. */
+    microphone: TunerListeningDeps['microphone']
 }
 
 /** From this many strings on, a narrow window shows them in two rows. */
@@ -35,43 +40,56 @@ const TWO_ROWS = 6
 
 /**
  * The tuner (#49): the strings of a tuning, each one a button that plays its open note in a loop.
- * Closing it stops the sound. `opener` is the button that opened it: the focus goes back there,
+ * With the microphone on (`TunerListening`), the same buttons show what is done and keep the
+ * tuner to one string. Closing it stops the sound and the microphone. `opener` is the button that opened it: the focus goes back there,
  * unless `closed` says that a newer window is open.
  */
 export class TunerModal extends Modal {
     /** The tuning shown. */
     private tuning: string
-    /** The tuning the instrument has: the one on opening, then the last one with a string played. */
-    private instrument: string
+    /** The tuning on its way to the settings: the instrument has it already. */
+    private saving: string | null = null
     private reference: number
     /** The number of the string that sounds; null when none does. */
     private sounding: number | null = null
     private tone: ReturnType<TunerDeps['tone']> | null = null
+    private listening: TunerListening | null = null
     private stringsEl: HTMLElement | null = null
     private silentEl: HTMLElement | null = null
+    private hintEl: HTMLElement | null = null
     private soundEl: HTMLElement | null = null
-    private readonly buttons = new Map<number, HTMLButtonElement>()
+    private readonly buttons = new Map<
+        number,
+        { string: TunerString; button: HTMLButtonElement; done: HTMLElement }
+    >()
 
     constructor(
         app: App,
         private readonly deps: TunerDeps,
-        private readonly opener: HTMLElement | null = null,
+        readonly opener: HTMLElement | null = null,
         private readonly closed: () => boolean = () => true
     ) {
         super(app)
         // Obsidian gives the focus back itself, but to what had it: a tap may not focus a button.
         if (opener) this.shouldRestoreSelection = false
         ;({ tuning: this.tuning, reference: this.reference } = deps.settings())
-        this.instrument = this.tuning
+    }
+
+    /**
+     * The tuning the instrument has: the stored one, which is the last one with a string heard. A
+     * sync can change it while the window is open.
+     */
+    private get instrument(): string {
+        return this.saving ?? this.deps.settings().tuning
     }
 
     override onOpen(): void {
         this.setTitle(t('tuner.title'))
         this.contentEl.addClass('mp-modal', 'mp-tuner')
         this.tone = this.deps.tone(this.contentEl.win)
-        // One section each, top to bottom. What listens to the instrument goes between the
-        // tuning and the strings, and marks the same string buttons.
+        // One section each, top to bottom.
         this.renderTuning(this.contentEl)
+        this.renderListening(this.contentEl)
         this.renderStrings(this.contentEl)
         this.renderReference(this.contentEl)
         this.soundEl = this.contentEl.createEl('p', { cls: 'mp-tuner-sound' })
@@ -79,6 +97,8 @@ export class TunerModal extends Modal {
     }
 
     override onClose(): void {
+        this.listening?.destroy()
+        this.listening = null
         this.tone?.destroy()
         this.tone = null
         this.buttons.clear()
@@ -90,6 +110,8 @@ export class TunerModal extends Modal {
     setVolume(volume: number): void {
         this.tone?.setVolume(volume)
         this.showSilent(volume)
+        // The string that was on in silence is heard now.
+        if (this.sounding !== null && volume > 0) this.keepTuning()
     }
 
     /** A string that is on with the volume at 0 says so, in place of silence. */
@@ -121,6 +143,27 @@ export class TunerModal extends Modal {
             this.stop()
             change.setText(tuningChange(this.instrument, this.tuning, this.deps.naming()) ?? '')
             this.drawStrings()
+            this.listening?.changeTuning()
+        })
+    }
+
+    private renderListening(root: HTMLElement): void {
+        const { microphone, naming, settings, save } = this.deps
+        this.listening = new TunerListening(root, {
+            microphone,
+            naming,
+            tuning: () => this.tuning,
+            reference: () => this.reference,
+            precision: () => settings().precision,
+            savePrecision: (precision) => void save({ precision }),
+            hear: ({ string, midi }) => this.toggle(string, midi),
+            switched: (listening) => {
+                this.stop()
+                this.stringsEl?.toggleClass('is-listening', listening)
+                this.hintEl?.setText(t(listening ? 'tuner.listen.hint' : 'tuner.hint'))
+            },
+            tuned: () => this.keepTuning(),
+            marked: () => this.mark()
         })
     }
 
@@ -131,7 +174,7 @@ export class TunerModal extends Modal {
         })
         this.drawStrings()
         this.silentEl = root.createDiv({ cls: 'mp-tuner-silent', attr: { role: 'status' } })
-        root.createEl('p', { cls: 'mp-tuner-hint', text: t('tuner.hint') })
+        this.hintEl = root.createEl('p', { cls: 'mp-tuner-hint', text: t('tuner.hint') })
     }
 
     private drawStrings(): void {
@@ -146,7 +189,8 @@ export class TunerModal extends Modal {
             '--mp-tuner-narrow',
             String(count >= TWO_ROWS ? Math.ceil(count / 2) : count)
         )
-        for (const { string, midi, note } of strings) {
+        for (const open of strings) {
+            const { string, midi, note } = open
             const button = el.createEl('button', {
                 cls: 'mp-tuner-string',
                 attr: { 'type': 'button', 'aria-pressed': 'false' }
@@ -158,9 +202,19 @@ export class TunerModal extends Modal {
                 cls: 'mp-tuner-number',
                 text: t('tuner.stringNumber', { string })
             })
-            button.addEventListener('click', () => this.toggle(string, midi))
-            this.buttons.set(string, button)
+            const done = button.createSpan({ cls: 'mp-tuner-done' })
+            button.addEventListener('click', () => {
+                if (this.listening?.listening) this.keepTo(string)
+                else this.toggle(string, midi)
+            })
+            this.buttons.set(string, { string: open, button, done })
         }
+    }
+
+    /** With the microphone on, a string is kept to, or left to the tuner again. */
+    private keepTo(string: number): void {
+        this.stop()
+        this.listening?.toggleLock(string)
     }
 
     private toggle(string: number, midi: number): void {
@@ -174,25 +228,47 @@ export class TunerModal extends Modal {
             new Notice(error instanceof Error ? error.message : String(error))
             return
         }
-        this.mark(string)
+        this.setSounding(string)
         this.showSound()
-        // The user tunes to it now. The line of what changes stays: it's what they are doing.
-        if (this.instrument !== this.tuning) {
-            this.instrument = this.tuning
-            void this.deps.save({ tuning: this.tuning })
-        }
+        // A string on at volume 0 is not played yet.
+        if (this.deps.volume() > 0) this.keepTuning()
+    }
+
+    /** The user tunes to it now. The line of what changes stays: it's what they are doing. */
+    private keepTuning(): void {
+        const { tuning } = this
+        if (this.instrument === tuning) return
+        this.saving = tuning
+        void this.deps.save({ tuning }).finally(() => {
+            if (this.saving === tuning) this.saving = null
+        })
     }
 
     private stop(): void {
         this.tone?.stop()
-        this.mark(null)
+        this.setSounding(null)
     }
 
-    private mark(sounding: number | null): void {
-        this.sounding = sounding
-        for (const [string, button] of this.buttons)
-            button.setAttribute('aria-pressed', String(string === sounding))
+    private setSounding(string: number | null): void {
+        const changed = this.sounding !== string
+        this.sounding = string
+        if (changed) this.listening?.setPlaying(string)
+        this.mark()
         this.showSilent()
+    }
+
+    /** What each string's button shows: on, or with the microphone kept to, heard and done. */
+    private mark(): void {
+        const listening = this.listening?.listening ? this.listening : null
+        for (const { string, button, done } of this.buttons.values()) {
+            const mark = listening?.markOf(string)
+            const pressed = mark ? mark.locked : string.string === this.sounding
+            button.setAttribute('aria-pressed', String(pressed))
+            button.toggleClass('is-heard', mark?.heard ?? false)
+            button.toggleClass('is-done', mark?.tuned ?? false)
+            const text = mark?.tuned ? t('tuner.word.inTune') : ''
+            if (done.textContent !== text) done.setText(text)
+        }
     }
 
     private renderReference(root: HTMLElement): void {
@@ -240,6 +316,7 @@ export class TunerModal extends Modal {
             if (reference !== null && reference !== this.reference) {
                 this.reference = reference
                 this.tone?.setReference(reference)
+                this.listening?.changeReference()
                 void this.deps.save({ reference })
             }
             // A refused value gives way to the one in use.
