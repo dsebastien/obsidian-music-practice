@@ -109,7 +109,7 @@ When the metronome practices a note that has a time signature (`time_signature: 
 
 **With Obsidian minimized or behind another window**, the metronome goes on, on the same beat. A change that you make in a popout window is heard from the next click, and Stop is silent at once. When you come back, the dots and the flash show the beat of that moment. The count-in of the play-along player also ends in time. When the processor is at full load, clicks can be missing for some seconds, mostly as you hide the window or with very fast subdivisions; those that follow are still on the beat. The backing loop does not have this yet.
 
-**On a phone or a tablet**, the system decides what happens when you lock the screen or open another app. It can stop all sound, at once or after some seconds, and a plugin can't prevent that. When Obsidian is on screen again, the metronome goes on, unless you stopped it. To practice for long, keep Obsidian open and the screen on.
+**On a phone or a tablet**, the system decides what happens when you lock the screen or open another app. It can stop all sound, at once or after some seconds, and a plugin can't prevent that. When Obsidian is on screen again, the metronome goes on, unless you stopped it. If it stays silent, press **Stop**, then **Start**. To practice for long, keep Obsidian open and the screen on.
 
 ## Tuner
 
