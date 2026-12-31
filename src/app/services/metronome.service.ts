@@ -23,6 +23,7 @@ import {
     type TickKind,
     type Trainer
 } from '../domain/metronome'
+import { silence, wakeAt, type Wake } from './audio-clock'
 import { LONGEST_CLICK, playClick } from './click-sound'
 
 /** The learning note the metronome practices, for its BPMs and Save BPM. */
@@ -80,9 +81,9 @@ export interface CountInHandle {
 
 const LOOKAHEAD_S = 0.12
 /**
- * The look-ahead while the window is hidden (#169). The system gives a hidden window's page the
- * lowest priority: with the processor full, it got no time for 3 s and more. The clicks that are
- * planned sound anyway.
+ * The look-ahead while the window is hidden (#169). A hidden page that is not heard (muted, or
+ * between two slow clicks) can get the lowest priority: with the processor full, it got no time for
+ * 3 s and more. The clicks that are planned sound anyway.
  */
 const HIDDEN_LOOKAHEAD_S = 10
 /**
@@ -110,43 +111,6 @@ interface Planned {
     nodes: AudioScheduledSourceNode[]
     /** The display has shown it. */
     shown: boolean
-}
-
-/** A call that the audio clock makes. */
-interface Wake {
-    at: number
-    cancel(): void
-}
-
-/**
- * Calls `run` at `at` on the audio clock: a silent source ends then, and the audio thread says so.
- * A hidden window slows the page's timers, not this (#169). Null where the browser has no such node.
- */
-function wakeAt(context: AudioContext, at: number, run: () => void): Wake | null {
-    if (typeof context.createConstantSource !== 'function') return null
-    const node = context.createConstantSource()
-    node.offset.value = 0
-    // A source that leads nowhere is not sure to run.
-    node.connect(context.destination)
-    node.onended = run
-    node.start()
-    node.stop(at)
-    const cancel = (): void => {
-        node.onended = null
-        silence([node])
-    }
-    return { at, cancel }
-}
-
-/** Stops sources at once, also those that did not start yet: they never sound then. */
-function silence(nodes: readonly AudioScheduledSourceNode[]): void {
-    for (const node of nodes) {
-        try {
-            node.stop(0)
-        } catch {
-            // Already stopped.
-        }
-    }
 }
 
 export class Metronome {
@@ -227,11 +191,11 @@ export class Metronome {
     /** Back to the settings' beats and clicks (beats or clicks chosen by hand). */
     clearMeter(): void {
         if (!this.state.meter) return
-        this.change(() => (this.state.meter = null))
+        this.changeRun(() => (this.state.meter = null))
     }
 
     setBpm(bpm: number): void {
-        this.change(() => {
+        this.changeRun(() => {
             this.setTempo(clampBpm(bpm))
             // A tempo set by hand restarts the trainer from there.
             if (this.state.trainer)
@@ -240,8 +204,8 @@ export class Metronome {
         })
     }
 
-    /** Changes the run: the next click follows, also when more are planned already (#169). */
-    private change(make: () => void): void {
+    /** Makes a change to the run and tells: the next click has it, also when it's planned already (#169). */
+    private changeRun(make: () => void): void {
         // From what sounds now: the call that shows it may be late.
         this.schedule()
         this.takeBack()
@@ -283,7 +247,7 @@ export class Metronome {
     /** Turn the speed trainer on (from the current BPM, up to the item's target) or off. */
     setTrainer(on: boolean): void {
         const { trainerStep, trainerBars } = this.settings()
-        this.change(() => {
+        this.changeRun(() => {
             this.setTempo(this.state.bpm)
             this.state.trainer = on
                 ? {
@@ -301,7 +265,7 @@ export class Metronome {
     stepUp(): void {
         const { trainer } = this.state
         if (!trainer) return this.setBpm(this.state.bpm + this.settings().trainerStep)
-        this.change(() => {
+        this.changeRun(() => {
             this.taps++
             this.setTempo(trainerBpm(trainer, this.place.bars, this.taps))
         })
@@ -374,7 +338,7 @@ export class Metronome {
         let timer: number | null = null
         let wake: Wake | null = null
         const timers = request.window ?? this.win
-        /** From the window's timer or the audio clock, whichever comes: the other one must not. */
+        /** Ends the wait: the window's timer or the audio clock came, or a cancel. Drops what is left. */
         const over = (): void => {
             cancelled = true
             if (timer !== null) timers.clearTimeout(timer)
@@ -468,7 +432,10 @@ export class Metronome {
         this.listeners.clear()
     }
 
-    /** One pass of the scheduler, from the page's timer and from the audio clock, whichever comes. */
+    /**
+     * One pass of the scheduler, called by the page's timer and by the audio clock. The timer plans
+     * the clicks; the audio clock is in time also in a hidden window, for the display in a popout.
+     */
     private pass(): void {
         if (this.schedule()) this.changed()
     }
