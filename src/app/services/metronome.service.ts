@@ -79,6 +79,17 @@ const PREVIEW_BARS = 2
 
 type PlayClick = typeof playClick
 
+/** Stops sources at once, also those that did not start yet: they never sound then. */
+function silence(nodes: readonly AudioScheduledSourceNode[]): void {
+    for (const node of nodes) {
+        try {
+            node.stop(0)
+        } catch {
+            // Already stopped.
+        }
+    }
+}
+
 export class Metronome {
     state: MetronomeState = {
         running: false,
@@ -93,6 +104,8 @@ export class Metronome {
     }
     /** Bars started since the start (from 0, the first bar after the count-in), for silent bars. */
     private bar = -1
+    /** The clicks planned that may still sound or ring: Stop silences them (#169). */
+    private planned: { at: number; nodes: AudioScheduledSourceNode[] }[] = []
     /** The clicks of a preview still to sound (#161): a new preview or a start silences them. */
     private previewNodes: AudioScheduledSourceNode[] = []
     /** The timer that rests the device after a preview: a new preview or a start clears it. */
@@ -228,6 +241,10 @@ export class Metronome {
         for (const id of this.pending) this.win.clearTimeout(id)
         this.pending.clear()
         this.previewRest = null
+        // The device only pauses below: what is planned would sound at the next start (#169).
+        for (const click of this.planned) silence(click.nodes)
+        this.planned = []
+        this.silencePreview()
         this.state.running = false
         this.state.beat = 0
         this.state.countIn = false
@@ -263,13 +280,7 @@ export class Metronome {
             timer = null
             this.countIns--
             this.rest(0)
-            for (const node of nodes) {
-                try {
-                    node.stop(0)
-                } catch {
-                    // Already stopped.
-                }
-            }
+            silence(nodes)
             nodes.length = 0
             finish(false)
         }
@@ -357,7 +368,7 @@ export class Metronome {
         // The count-in: one click a beat, then the first bar starts (#77).
         while (this.countInLeft > 0 && this.nextAt < context.currentTime + LOOKAHEAD_S) {
             const n = this.countInTotal - this.countInLeft
-            this.click(context, this.nextAt, n % beatsPerBar === 0 ? 'count' : 'beat')
+            this.plan(context, this.nextAt, n % beatsPerBar === 0 ? 'count' : 'beat')
             this.showBeat(context, this.nextAt, n % beatsPerBar, true, true, false)
             this.nextAt += tickSeconds(this.state.bpm, 1)
             this.countInLeft--
@@ -383,11 +394,18 @@ export class Metronome {
             const beat = beatOf(this.tick, beatsPerBar, subdivision)
             const silent = isSilentBar(settings, this.bar)
             const sounds = markedKind(kind, beat, pattern)
-            if (sounds && !silent) this.click(context, this.nextAt, sounds)
+            if (sounds && !silent) this.plan(context, this.nextAt, sounds)
             this.showBeat(context, this.nextAt, beat, false, kind !== 'sub', silent)
             this.nextAt += tickSeconds(this.state.bpm, subdivision)
             this.tick++
         }
+    }
+
+    /** A click of the running metronome: kept until it is over, so that Stop can silence it. */
+    private plan(context: AudioContext, at: number, kind: TickKind): void {
+        const over = context.currentTime - LONGEST_CLICK
+        this.planned = this.planned.filter((click) => click.at > over)
+        this.planned.push({ at, nodes: this.click(context, at, kind) })
     }
 
     /** One click of the sound and levels of the settings now, at `at` on the audio clock. */
@@ -439,13 +457,7 @@ export class Metronome {
 
     /** Stops the clicks of a preview that are still to sound. */
     private silencePreview(): void {
-        for (const node of this.previewNodes) {
-            try {
-                node.stop(0)
-            } catch {
-                // Already stopped.
-            }
-        }
+        silence(this.previewNodes)
         this.previewNodes = []
     }
 

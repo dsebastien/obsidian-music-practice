@@ -96,8 +96,56 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
                 }
         }
     }
-    return { metronome, clicks, played, advance, config, suspends: () => suspends, win }
+    return {
+        metronome,
+        clicks,
+        played,
+        advance,
+        config,
+        suspends: () => suspends,
+        win,
+        now: () => now
+    }
 }
+
+describe('Metronome stop (#169)', () => {
+    it('silences the clicks that are planned and the one that still rings, no older one', () => {
+        const { metronome, clicks, advance, now } = harness({ countInBars: 0, subdivision: 4 })
+        // A click each 50 ms: three wait in the look-ahead, one rings (a beep lasts 60 ms).
+        metronome.setBpm(300)
+        metronome.start()
+        advance(1)
+        metronome.stop()
+        const left = clicks.filter((c) => c.at + 0.06 > now())
+        expect(left.filter((c) => c.at > now()).length).toBeGreaterThan(1)
+        // The first stop of each is its own end; Stop adds one at once.
+        for (const click of left) expect(click.stops.at(-1)).toBe(0)
+        expect(clicks[0]!.stops).toHaveLength(1)
+    })
+
+    it('leaves nothing to the next start: only the new clicks sound', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0, subdivision: 4 })
+        metronome.setBpm(300)
+        metronome.start()
+        advance(1)
+        metronome.stop()
+        const before = clicks.length
+        metronome.start()
+        const ghosts = clicks.slice(0, before).filter((c) => c.at > 1 && c.stops.at(-1) !== 0)
+        expect(ghosts).toEqual([])
+        expect(clicks[before]!.at).toBeCloseTo(1.05)
+        metronome.stop()
+    })
+
+    it('silences a preview too', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0 })
+        metronome.preview()
+        advance(1)
+        metronome.stop()
+        expect(clicks.length).toBeGreaterThan(0)
+        for (const click of clicks) expect(click.stops.at(-1)).toBe(0)
+    })
+})
 
 describe('Metronome sounds (#161)', () => {
     it('clicks the beep by default, at the first versions levels', () => {
