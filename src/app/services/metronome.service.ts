@@ -330,9 +330,11 @@ export class Metronome {
     }
 
     stop(): void {
-        if (this.timer !== null) this.win.clearInterval(this.timer)
+        if (this.timer !== null) {
+            this.win.clearInterval(this.timer)
+            this.win.document.removeEventListener('visibilitychange', this.onVisibility)
+        }
         this.timer = null
-        this.win.document.removeEventListener('visibilitychange', this.onVisibility)
         this.wake?.cancel()
         this.wake = null
         for (const id of this.pending) this.win.clearTimeout(id)
