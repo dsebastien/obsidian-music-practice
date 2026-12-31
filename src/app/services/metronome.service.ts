@@ -121,7 +121,6 @@ function wakeAt(context: AudioContext, at: number, run: () => void): Wake | null
     const cancel = (): void => {
         node.onended = null
         silence([node])
-        node.disconnect()
     }
     return { at, cancel }
 }

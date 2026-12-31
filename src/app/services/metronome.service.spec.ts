@@ -71,7 +71,6 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
                       return Object.assign(wake, {
                           offset: { value: 1 },
                           connect: (dest: unknown) => dest,
-                          disconnect: () => {},
                           start: () => wakes.add(wake),
                           stop: (at = 0) => (wake.until = at)
                       })
