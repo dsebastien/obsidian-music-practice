@@ -23,7 +23,7 @@ Code: `src/app/domain/`. Pure TypeScript, no Obsidian imports; rules in `Busines
 - **Tuner** (`tuner.ts`): the strings of a tuning, the reference A, what changes between two tunings, the exact speed of a string's tone, the strings the microphone reads less exactly.
 - **Listening** (`listening.ts`): the `Reading`, and `LISTENING`, every number of the microphone and the tuner's needle; `pitch-detector.ts` (one window → frequency and confidence: normalized autocorrelation with fft.js), `pitch-listener.ts` (sound → readings: filters, plucks, the level of the room, jumps, smoothing).
 - **Tuning check** (`tuning-check.ts`): readings → the string, its distance, the word, the ticks, the next string, what to speak.
-- **Metronome** (`metronome.ts`): tempo bounds, click kinds, the speed trainer's BPM, tap tempo.
+- **Metronome** (`metronome.ts`): tempo bounds, click kinds, the speed trainer's BPM, tap tempo; a run as a `Place` and the `Step` from it (`stepFrom`: what the next click is, and the place after it), so clicks can be skipped or taken back without losing the count (#169).
 - **Drill** (`drill.ts`): chord pairs, pair titles, best and last counts.
 - **Undo** (`undo.ts`): the record a log keeps (keys before and after, the session note, `reused` for a run again) and what undoing restores or refuses; `mergeChanges` (a Keep or Drop on top of the log).
 - **Voicings** (`voicings.ts`): the voicings modal's filters → the library's options, shape values for a note type, `shapeConflict` (a note only takes voicings of its own shape), free titles for new voicing notes, frets read from a property.

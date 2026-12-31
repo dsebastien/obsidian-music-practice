@@ -462,8 +462,7 @@ export class Metronome {
 
     /**
      * One pass of the scheduler, from the page's timer and from the audio clock, whichever comes:
-     * shows the beats that sound now and plans every click due before the look-ahead ends (0.12 s;
-     * seconds while the window is hidden). After a
+     * shows the beats that sound now and plans every click due before the look-ahead ends. After a
      * stall (a busy window) the clicks it missed are counted but never played: the next one is on
      * the grid they left, with its accent, its bar and its tempo (#169).
      */
