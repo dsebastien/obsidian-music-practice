@@ -244,9 +244,11 @@ export class Metronome {
 
     /** Changes the run: the next click follows, also when more are planned already (#169). */
     private change(make: () => void): void {
+        // From what sounds now: the call that shows it may be late.
+        this.schedule()
         this.takeBack()
         make()
-        this.pass()
+        this.schedule()
         this.changed()
     }
 
@@ -330,6 +332,8 @@ export class Metronome {
     }
 
     stop(): void {
+        // The tempo that sounds stays, also when the call that shows it is late.
+        if (this.context) this.showDue(this.context.currentTime)
         if (this.timer !== null) {
             this.win.clearInterval(this.timer)
             this.win.document.removeEventListener('visibilitychange', this.onVisibility)
@@ -462,15 +466,19 @@ export class Metronome {
         this.listeners.clear()
     }
 
-    /**
-     * One pass of the scheduler, from the page's timer and from the audio clock, whichever comes:
-     * shows the beats that sound now and plans every click due before the look-ahead ends. After a
-     * stall (a busy window) the clicks it missed are counted but never played: the next one is on
-     * the grid they left, with its accent, its bar and its tempo (#169).
-     */
+    /** One pass of the scheduler, from the page's timer and from the audio clock, whichever comes. */
     private pass(): void {
+        if (this.schedule()) this.changed()
+    }
+
+    /**
+     * Shows the beats that sound now and plans every click due before the look-ahead ends; true when
+     * the display moved. After a stall (a busy window) the clicks it missed are counted but never
+     * played: the next one is on the grid they left, with its accent, its bar and its tempo (#169).
+     */
+    private schedule(): boolean {
         const context = this.context
-        if (!context || !this.state.running) return
+        if (!context || !this.state.running) return false
         // The settings are read at each pass: a change is heard at once (#161).
         const settings = this.settings()
         if (settings !== this.plannedWith) this.takeBack()
@@ -491,7 +499,7 @@ export class Metronome {
             this.place = step.next
         }
         this.wakeForNext(context)
-        if (moved) this.changed()
+        return moved
     }
 
     /**

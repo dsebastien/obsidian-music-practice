@@ -589,6 +589,41 @@ describe('Metronome planned ahead in a hidden window (#169)', () => {
     })
 })
 
+describe('Metronome changed at a hard moment (#169)', () => {
+    /** The clicks that sound by `until`, in seconds since the first. */
+    const live = (clicks: readonly FakeClick[], until: number): number[] =>
+        sinceFirst(clicks.filter((c) => c.at <= until && c.stops.at(-1) !== 0))
+    /** Bars of two beats, the first at 60 BPM, the next at 120. */
+    const trained = { countInBars: 0, beatsPerBar: 2, trainerBars: 1, trainerStep: 60 }
+
+    it('starts from the tempo that sounds, also before the late call that shows it', () => {
+        const { metronome, clicks, advance, setHidden } = harness(trained, { wakes: false })
+        metronome.setBpm(60)
+        metronome.setTrainer(true)
+        metronome.start()
+        setHidden(true)
+        // Bar 2 sounds at 120 BPM since 2.05 s; the page had its last call at 2 s.
+        advance(2.9)
+        metronome.setTrainer(false)
+        expect(metronome.state.bpm).toBe(120)
+        advance(2)
+        expect(live(clicks, 4.6)).toEqual([0, 1, 2, 2.5, 3, 3.5, 4, 4.5])
+        metronome.stop()
+    })
+
+    it('keeps the tempo that sounds at Stop, also before the late call that shows it', () => {
+        const { metronome, advance, setHidden } = harness(trained, { wakes: false })
+        metronome.setBpm(60)
+        metronome.setTrainer(true)
+        metronome.start()
+        setHidden(true)
+        advance(2.9)
+        metronome.stop()
+        // The next start and Save BPM take it from here.
+        expect(metronome.state).toMatchObject({ running: false, bpm: 120, beat: 0 })
+    })
+})
+
 describe('Metronome when the system stopped the sound (#169)', () => {
     it('sounds again when the window shows, from the click where it stopped', () => {
         const { metronome, clicks, advance, setHidden, interrupt, resumes } = harness({
