@@ -94,6 +94,11 @@ const MAX_PLANNED = 48
 /** A click nearer than this stays when a change takes the planned ones back: it may sound already. */
 const TAKE_BACK_S = 0.03
 const INTERVAL_MS = 25
+/**
+ * While the window is hidden, the audio clock runs the scheduler this often at least (#169): a
+ * setting changed in a popout is then heard from the next click. In view, the page's timer does it.
+ */
+const HIDDEN_WAKE_S = 0.05
 /** A beat shown later than this does not flash: it would mislead the eye (#169). */
 const LATE_FLASH_S = 0.1
 /** Bars a preview of the sound plays (#161). */
@@ -489,7 +494,10 @@ export class Metronome {
      */
     private wakeForNext(context: AudioContext): void {
         const next = this.planned.find((click) => !click.shown)
-        const at = next?.at ?? this.nextAt - LOOKAHEAD_S / 2
+        const needed = next?.at ?? this.nextAt - LOOKAHEAD_S / 2
+        const at = this.win.document.hidden
+            ? Math.min(needed, context.currentTime + HIDDEN_WAKE_S)
+            : needed
         // One is on its way. When its time is past, it may never come: ask again.
         if (this.wake && this.wake.at >= context.currentTime && this.wake.at <= at) return
         this.wake?.cancel()

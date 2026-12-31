@@ -470,22 +470,15 @@ describe('Metronome in a hidden window (#169)', () => {
         [80, 1],
         [160, 4],
         [300, 4]
-    ] as const)('asks for one or two wakes a click at %d BPM, %d a beat', (bpm, sub) => {
-        const { metronome, advance, setHidden, wakesMade } = harness({
-            countInBars: 0,
-            subdivision: sub
-        })
+    ] as const)('in view, asks for one or two wakes a click at %d BPM, %d a beat', (bpm, sub) => {
+        const { metronome, advance, wakesMade } = harness({ countInBars: 0, subdivision: sub })
         metronome.setBpm(bpm)
         metronome.start()
-        for (const hidden of [false, true]) {
-            setHidden(hidden)
-            const before = wakesMade.length
-            advance(30)
-            const clicks = (30 * bpm * sub) / 60
-            expect(wakesMade.length - before).toBeGreaterThanOrEqual(clicks - 1)
-            expect(wakesMade.length - before).toBeLessThanOrEqual(2 * clicks + 2)
-        }
+        advance(30)
         metronome.stop()
+        const clicks = (30 * bpm * sub) / 60
+        expect(wakesMade.length).toBeGreaterThanOrEqual(clicks - 1)
+        expect(wakesMade.length).toBeLessThanOrEqual(2 * clicks + 2)
     })
 
     it('plays on when the browser does not say that the window is hidden', () => {
@@ -630,14 +623,15 @@ describe('Metronome planned ahead in a hidden window (#169)', () => {
         ['silent bars', { silentBars: true, playBars: 1, beatsPerBar: 2 }, [1600, 1100]]
     ] as const)('takes a change of the %s from the next beat, none doubled', (_n, next, sound) => {
         const { metronome, clicks, advance, setHidden, change } = harness({ countInBars: 0 })
-        metronome.setBpm(60)
+        metronome.setBpm(48)
         metronome.start()
         setHidden(true)
-        // Beats at 0.05 and 1.05 s; the change comes at 1.3 s.
-        advance(1.3)
+        // Beats at 0.05, 1.3, 2.55 s. The change comes at 2.1 s, from a popout; the page's timer runs
+        // at 3 s only, so the audio clock must bring it in time.
+        advance(2.1)
         change(fake<Partial<MetronomeSettings>>(next))
-        advance(2.7)
-        const live = heard(clicks, 4)
+        advance(2.9)
+        const live = heard(clicks, 5)
         expect(live.map((c) => c.frequency)).toEqual([...sound])
         expect(new Set(live.map((c) => c.at)).size).toBe(live.length)
         metronome.stop()
