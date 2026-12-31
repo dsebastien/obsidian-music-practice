@@ -50,8 +50,8 @@ export interface MetronomeState {
     /** The count-in is playing (#77). */
     countIn: boolean
     /**
-     * Beats shown since the start, count-in included: the flash follows it (#77). A beat that a busy
-     * window missed is not one, so nothing flashes late (#169).
+     * Beats shown in time since the start, count-in included: the flash follows it (#77). A beat
+     * that a busy window missed or showed late is not one, so nothing flashes late (#169).
      */
     pulse: number
     /** The item's time signature, used instead of the settings' beats and clicks (#77). */
@@ -80,10 +80,51 @@ export interface CountInHandle {
 
 const LOOKAHEAD_S = 0.12
 const INTERVAL_MS = 25
+/** The audio clock calls the scheduler this often at least, well within the look-ahead (#169). */
+const WAKE_S = 0.05
+/** A beat shown later than this does not flash: it would mislead the eye (#169). */
+const LATE_FLASH_S = 0.1
 /** Bars a preview of the sound plays (#161). */
 const PREVIEW_BARS = 2
 
 type PlayClick = typeof playClick
+
+/** A click of the run that is planned: when, what, and its sources. */
+interface Planned {
+    at: number
+    step: Step
+    /** None when nothing sounds. */
+    nodes: AudioScheduledSourceNode[]
+    /** The display has shown it. */
+    shown: boolean
+}
+
+/** A call that the audio clock makes. */
+interface Wake {
+    at: number
+    cancel(): void
+}
+
+/**
+ * Calls `run` at `at` on the audio clock: a silent source ends then, and the audio thread says so.
+ * A hidden window slows the page's timers, not this (#169). Null where the browser has no such node.
+ */
+function wakeAt(context: AudioContext, at: number, run: () => void): Wake | null {
+    if (typeof context.createConstantSource !== 'function') return null
+    const node = context.createConstantSource()
+    node.offset.value = 0
+    // A source that leads nowhere is not sure to run.
+    node.connect(context.destination)
+    node.onended = run
+    node.start()
+    node.stop(at)
+    const cancel = (): void => {
+        node.onended = null
+        silence([node])
+        node.disconnect()
+    }
+    return { at, cancel }
+}
 
 /** Stops sources at once, also those that did not start yet: they never sound then. */
 function silence(nodes: readonly AudioScheduledSourceNode[]): void {
@@ -108,8 +149,10 @@ export class Metronome {
         meter: null,
         silent: false
     }
-    /** The clicks planned that may still sound or ring: Stop silences them (#169). */
-    private planned: { at: number; nodes: AudioScheduledSourceNode[] }[] = []
+    /** The clicks planned that may still sound or ring, in order: Stop silences them (#169). */
+    private planned: Planned[] = []
+    /** The next call from the audio clock, one at a time; kept, so that it isn't collected. */
+    private wake: Wake | null = null
     /** The clicks of a preview still to sound (#161): a new preview or a start silences them. */
     private previewNodes: AudioScheduledSourceNode[] = []
     /** The timer that rests the device after a preview: a new preview or a start clears it. */
@@ -237,14 +280,16 @@ export class Metronome {
         this.state.countIn = countIn > 0
         this.state.pulse = 0
         this.state.running = true
-        this.timer = this.win.setInterval(() => this.schedule(), INTERVAL_MS)
-        this.schedule()
+        this.timer = this.win.setInterval(() => this.pass(), INTERVAL_MS)
+        this.pass()
         this.changed()
     }
 
     stop(): void {
         if (this.timer !== null) this.win.clearInterval(this.timer)
         this.timer = null
+        this.wake?.cancel()
+        this.wake = null
         for (const id of this.pending) this.win.clearTimeout(id)
         this.pending.clear()
         this.previewRest = null
@@ -364,14 +409,15 @@ export class Metronome {
     }
 
     /**
-     * Schedules every click due before the look-ahead window ends. After a stall (a busy window, a
-     * slowed timer) the clicks it missed are counted but never played: the next one is on the grid
-     * they left, with its accent, its bar and its tempo (#169).
+     * One pass of the scheduler, from the page's timer and from the audio clock, whichever comes:
+     * shows the beats that sound now and plans every click due before the look-ahead ends. After a
+     * stall (a busy window) the clicks it missed are counted but never played: the next one is on
+     * the grid they left, with its accent, its bar and its tempo (#169).
      */
-    private schedule(): void {
+    private pass(): void {
         const context = this.context
         if (!context || !this.state.running) return
-        let missed = false
+        let moved = this.showDue(context.currentTime)
         while (this.nextAt < context.currentTime + LOOKAHEAD_S) {
             // The settings are read at each click: a change is heard at once (#161).
             const step = stepFrom(this.place, {
@@ -383,22 +429,53 @@ export class Metronome {
             this.state.bpm = step.bpm
             if (this.nextAt < context.currentTime) {
                 this.show(step, false)
-                missed = true
+                moved = true
             } else {
-                if (step.kind) this.plan(context, this.nextAt, step.kind)
-                this.showBeat(context, this.nextAt, step)
+                const nodes = step.kind ? this.click(context, this.nextAt, step.kind) : []
+                this.planned.push({ at: this.nextAt, step, nodes, shown: false })
             }
             this.nextAt += step.seconds
             this.place = step.next
         }
-        if (missed) this.changed()
+        this.wakeForNext(context)
+        if (moved) this.changed()
     }
 
-    /** A click of the running metronome: kept until it is over, so that Stop can silence it. */
-    private plan(context: AudioContext, at: number, kind: TickKind): void {
-        const over = context.currentTime - LONGEST_CLICK
-        this.planned = this.planned.filter((click) => click.at > over)
-        this.planned.push({ at, nodes: this.click(context, at, kind) })
+    /** Asks the audio clock for the next pass: at the next beat to show, within `WAKE_S`. */
+    private wakeForNext(context: AudioContext): void {
+        const now = context.currentTime
+        const next = this.planned.find((click) => !click.shown)
+        const at = Math.min(next?.at ?? Infinity, now + WAKE_S)
+        // One is on its way. When its time is past, it may never come: ask again.
+        if (this.wake && this.wake.at >= now && this.wake.at <= at) return
+        this.wake?.cancel()
+        this.wake = wakeAt(context, at, () => {
+            this.wake = null
+            this.pass()
+        })
+    }
+
+    /** Shows the clicks that sound by `now`; true when the display moved. Forgets those that are over. */
+    private showDue(now: number): boolean {
+        let moved = false
+        for (const click of this.planned) {
+            if (click.at > now) break
+            if (click.shown) continue
+            click.shown = true
+            this.show(click.step, click.step.onBeat && now - click.at < LATE_FLASH_S)
+            moved = true
+        }
+        this.planned = this.planned.filter((click) => click.at + LONGEST_CLICK > now)
+        return moved
+    }
+
+    /** The display's state at a click; `pulse`: the beat flashes. */
+    private show(step: Step, pulse: boolean): void {
+        this.state.beat = step.beat
+        this.state.countIn = step.countIn
+        // A silent bar of the exercise says so (#161).
+        this.state.silent = step.silent
+        if (pulse) this.state.pulse++
     }
 
     /** One click of the sound and levels of the settings now, at `at` on the audio clock. */
@@ -452,28 +529,5 @@ export class Metronome {
     private silencePreview(): void {
         silence(this.previewNodes)
         this.previewNodes = []
-    }
-
-    /** The display's state at a click; `pulse`: the beat flashes. */
-    private show(step: Step, pulse: boolean): void {
-        this.state.beat = step.beat
-        this.state.countIn = step.countIn
-        this.state.silent = step.silent
-        if (pulse) this.state.pulse++
-    }
-
-    /**
-     * Moves the beat display when the click sounds; a beat (not a subdivision) also pulses. A silent
-     * bar of the exercise says so (#161).
-     */
-    private showBeat(context: AudioContext, at: number, step: Step): void {
-        const delay = Math.max(0, (at - context.currentTime) * 1000)
-        const id = this.win.setTimeout(() => {
-            this.pending.delete(id)
-            if (!this.state.running) return
-            this.show(step, step.onBeat)
-            this.changed()
-        }, delay)
-        this.pending.add(id)
     }
 }

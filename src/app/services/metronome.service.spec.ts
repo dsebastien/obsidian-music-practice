@@ -294,6 +294,20 @@ describe('Metronome after a busy moment (#169)', () => {
         metronome.stop()
     })
 
+    it('does not flash late for a beat that sounded in the busy moment', () => {
+        const { metronome, played, advance } = harness({ countInBars: 0 })
+        metronome.setBpm(120)
+        metronome.start()
+        // The beat at 0.55 s is planned already when the busy moment starts.
+        advance(0.45)
+        expect(played).toHaveLength(2)
+        advance(0.4, true)
+        expect(metronome.state).toMatchObject({ beat: 1, pulse: 1 })
+        advance(0.3)
+        expect(metronome.state).toMatchObject({ beat: 2, pulse: 2 })
+        metronome.stop()
+    })
+
     it('takes an hour without a call in its stride', () => {
         const { metronome, clicks, advance } = harness({ countInBars: 0, subdivision: 4 })
         metronome.setBpm(300)
@@ -305,6 +319,119 @@ describe('Metronome after a busy moment (#169)', () => {
         expect(clicks.length - before).toBeLessThanOrEqual(3)
         for (const at of sinceFirst(clicks)) expect((at * 1000) % 50).toBe(0)
         metronome.stop()
+    })
+})
+
+describe('Metronome in a hidden window (#169)', () => {
+    /** The grid from 0 to `seconds`, a click each `step` seconds. */
+    const grid = (seconds: number, step: number): number[] =>
+        Array.from(
+            { length: Math.floor(seconds / step + 1e-9) + 1 },
+            (_, n) => Math.round(n * step * 1000) / 1000
+        )
+
+    it.each([
+        [40, 1],
+        [240, 4]
+    ] as const)('plays every click at %d BPM, %d a beat, and when it shows again', (bpm, sub) => {
+        const { metronome, clicks, advance, setHidden } = harness({
+            countInBars: 0,
+            subdivision: sub
+        })
+        metronome.setBpm(bpm)
+        metronome.start()
+        advance(2)
+        setHidden(true)
+        advance(60)
+        setHidden(false)
+        advance(3)
+        // The first click is at 0.05 s; the look-ahead may hold one or two more.
+        const heard = sinceFirst(clicks.filter((c) => c.at <= 65))
+        metronome.stop()
+        expect(heard).toEqual(grid(64.95, 60 / bpm / sub))
+    })
+
+    it('shows each beat at its time, for a popout that is still on screen', () => {
+        const { metronome, advance, setHidden, now } = harness({ countInBars: 1, beatsPerBar: 4 })
+        metronome.setBpm(120)
+        metronome.start()
+        setHidden(true)
+        const shown: [number, number, boolean][] = []
+        let pulse = 0
+        metronome.subscribe(() => {
+            const { state } = metronome
+            if (state.pulse === pulse) return
+            expect(state.pulse).toBe(++pulse)
+            shown.push([Math.round((now() - 0.05) * 100) / 100, state.beat, state.countIn])
+        })
+        advance(2.9)
+        metronome.stop()
+        expect(shown).toEqual([
+            [0, 0, true],
+            [0.5, 1, true],
+            [1, 2, true],
+            [1.5, 3, true],
+            [2, 0, false],
+            [2.5, 1, false]
+        ])
+    })
+
+    it('goes on with the page timer alone where the browser has no node to wake from', () => {
+        const { metronome, clicks, advance, setHidden } = harness(
+            { countInBars: 0 },
+            { wakes: false }
+        )
+        metronome.setBpm(120)
+        metronome.start()
+        advance(3)
+        expect(sinceFirst(clicks)).toEqual(grid(3, 0.5))
+        expect(metronome.state.pulse).toBe(6)
+        setHidden(true)
+        advance(10)
+        setHidden(false)
+        advance(3)
+        metronome.stop()
+        // Clicks are lost while hidden, none is doubled, and all are on the grid.
+        const at = sinceFirst(clicks)
+        expect(new Set(at).size).toBe(at.length)
+        expect(at.every((s) => s % 0.5 === 0)).toBe(true)
+    })
+
+    it('waits for one wake at a time, and for none after Stop', () => {
+        const { metronome, advance, setHidden, wakes, timeouts, watchers } = harness({
+            subdivision: 4
+        })
+        metronome.start()
+        let most = 0
+        for (let n = 0; n < 40; n++) {
+            advance(0.033)
+            if (n === 20) setHidden(true)
+            most = Math.max(most, [...wakes].filter((w) => w.onended).length)
+        }
+        expect(most).toBe(1)
+        metronome.stop()
+        expect([...wakes].filter((w) => w.onended)).toEqual([])
+        expect(timeouts.size).toBe(0)
+        expect(watchers.size).toBe(0)
+        metronome.start()
+        metronome.destroy()
+        expect([...wakes].filter((w) => w.onended)).toEqual([])
+        expect(watchers.size).toBe(0)
+    })
+
+    it('waits again when a wake never came', () => {
+        const { metronome, clicks, advance, setHidden, wakes } = harness({ countInBars: 0 })
+        metronome.setBpm(120)
+        metronome.start()
+        setHidden(true)
+        advance(2.2)
+        wakes.clear()
+        // The page's timer runs once a second here: it notices, and the clicks come again.
+        advance(1)
+        const from = clicks.length
+        advance(5)
+        metronome.stop()
+        expect(sinceFirst(clicks.slice(from))).toEqual(grid(4.5, 0.5))
     })
 })
 
