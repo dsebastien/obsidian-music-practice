@@ -20,6 +20,10 @@ interface FakeClick {
 interface FakeWake {
     until: number
     onended: (() => void) | null
+    /** A new node plays 1, full scale, until the code asks for silence. */
+    offset: { value: number }
+    /** Where its sound goes. */
+    to: unknown
 }
 
 /**
@@ -37,6 +41,9 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
     let resumes = 0
     /** The nodes to wake from that did not end: the metronome keeps one at most. */
     const wakes = new Set<FakeWake>()
+    /** All of them, also those that ended. */
+    const wakesMade: FakeWake[] = []
+    const destination = {}
     const timeouts = new Map<number, { at: number; run: () => void }>()
     let id = 0
     let interval: (() => void) | null = null
@@ -48,7 +55,7 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
         get state() {
             return contextState
         }
-        destination = {}
+        destination = destination
         resume = () => {
             resumes++
             contextState = 'running'
@@ -67,10 +74,15 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
             options.wakes === false
                 ? undefined
                 : () => {
-                      const wake: FakeWake = { until: Infinity, onended: null }
-                      return Object.assign(wake, {
+                      const wake: FakeWake = {
+                          until: Infinity,
+                          onended: null,
                           offset: { value: 1 },
-                          connect: (dest: unknown) => dest,
+                          to: null
+                      }
+                      wakesMade.push(wake)
+                      return Object.assign(wake, {
+                          connect: (dest: unknown) => (wake.to = dest),
                           start: () => wakes.add(wake),
                           stop: (at = 0) => (wake.until = at)
                       })
@@ -155,10 +167,10 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
                 if (t.at <= page + 1e-6 && timeouts.delete(key)) t.run()
         }
     }
-    /** Hides or shows the window, as a minimize and a restore do. */
-    const setHidden = (hidden: boolean) => {
+    /** Hides or shows the window, as a minimize and a restore do; `said`: the browser says so. */
+    const setHidden = (hidden: boolean, said = true) => {
         doc.hidden = hidden
-        for (const watcher of [...watchers]) watcher()
+        if (said) for (const watcher of [...watchers]) watcher()
     }
     return {
         metronome,
@@ -174,6 +186,8 @@ function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: b
         interrupt: () => (contextState = 'suspended'),
         setHidden,
         wakes,
+        wakesMade,
+        destination,
         watchers,
         timeouts,
         win,
@@ -416,6 +430,41 @@ describe('Metronome in a hidden window (#169)', () => {
         metronome.destroy()
         expect([...wakes].filter((w) => w.onended)).toEqual([])
         expect(watchers.size).toBe(0)
+    })
+
+    it.each([
+        [40, 1],
+        [80, 1],
+        [160, 4],
+        [300, 4]
+    ] as const)('asks for one or two wakes a click at %d BPM, %d a beat', (bpm, sub) => {
+        const { metronome, advance, setHidden, wakesMade } = harness({
+            countInBars: 0,
+            subdivision: sub
+        })
+        metronome.setBpm(bpm)
+        metronome.start()
+        for (const hidden of [false, true]) {
+            setHidden(hidden)
+            const before = wakesMade.length
+            advance(30)
+            const clicks = (30 * bpm * sub) / 60
+            expect(wakesMade.length - before).toBeGreaterThanOrEqual(clicks - 1)
+            expect(wakesMade.length - before).toBeLessThanOrEqual(2 * clicks + 2)
+        }
+        metronome.stop()
+    })
+
+    it('plays on when the browser does not say that the window is hidden', () => {
+        const { metronome, clicks, advance, setHidden } = harness({ countInBars: 0 })
+        metronome.setBpm(40)
+        metronome.start()
+        advance(2)
+        setHidden(true, false)
+        advance(28)
+        metronome.stop()
+        const at = sinceFirst(clicks.filter((c) => c.at <= 30))
+        expect(at).toEqual(grid(29.95, 1.5))
     })
 
     it('waits again when a wake never came', () => {

@@ -93,8 +93,6 @@ const MAX_PLANNED = 48
 /** A click nearer than this stays when a change takes the planned ones back: it may sound already. */
 const TAKE_BACK_S = 0.03
 const INTERVAL_MS = 25
-/** The audio clock calls the scheduler this often at least, well within the look-ahead (#169). */
-const WAKE_S = 0.05
 /** A beat shown later than this does not flash: it would mislead the eye (#169). */
 const LATE_FLASH_S = 0.1
 /** Bars a preview of the sound plays (#161). */
@@ -516,13 +514,15 @@ export class Metronome {
         this.pass()
     }
 
-    /** Asks the audio clock for the next pass: at the next beat to show, within `WAKE_S`. */
+    /**
+     * Asks the audio clock for the next pass: when the next click sounds, to show it, or in time to
+     * plan it when it isn't planned yet (the timer of a hidden window can be too late for that).
+     */
     private wakeForNext(context: AudioContext): void {
-        const now = context.currentTime
         const next = this.planned.find((click) => !click.shown)
-        const at = Math.min(next?.at ?? Infinity, now + WAKE_S)
+        const at = next?.at ?? this.nextAt - LOOKAHEAD_S / 2
         // One is on its way. When its time is past, it may never come: ask again.
-        if (this.wake && this.wake.at >= now && this.wake.at <= at) return
+        if (this.wake && this.wake.at >= context.currentTime && this.wake.at <= at) return
         this.wake?.cancel()
         this.wake = wakeAt(context, at, () => {
             this.wake = null
