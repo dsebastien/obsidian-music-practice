@@ -86,8 +86,8 @@ const LOOKAHEAD_S = 0.12
  */
 const HIDDEN_LOOKAHEAD_S = 10
 /**
- * Clicks planned at most. The audio thread carries every click that waits: 200 wood blocks were too
- * much for a fast desktop, 50 take 4 % of its time.
+ * Clicks with a sound that wait at most. The audio thread carries every one of them: 200 wood blocks
+ * were too much for a fast desktop, 50 took 4 to 11 % of its time.
  */
 const MAX_PLANNED = 48
 /** A click nearer than this stays when a change takes the planned ones back: it may sound already. */
@@ -488,13 +488,15 @@ export class Metronome {
         const run = { settings, ...this.meterNow(), trainer: this.state.trainer, taps: this.taps }
         const ahead = this.win.document.hidden ? HIDDEN_LOOKAHEAD_S : LOOKAHEAD_S
         let moved = this.showDue(context.currentTime)
-        while (this.nextAt < context.currentTime + ahead && this.planned.length < MAX_PLANNED) {
+        let waiting = this.planned.filter((click) => click.nodes.length > 0).length
+        while (this.nextAt < context.currentTime + ahead && waiting < MAX_PLANNED) {
             const step = stepFrom(this.place, run)
             if (this.nextAt < context.currentTime) {
                 this.show(step, false)
                 moved = true
             } else {
                 const nodes = step.kind ? this.click(context, this.nextAt, step.kind) : []
+                if (nodes.length > 0) waiting++
                 this.planned.push({ at: this.nextAt, step, from: this.place, nodes, shown: false })
             }
             this.nextAt += step.seconds

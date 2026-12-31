@@ -524,6 +524,38 @@ describe('Metronome planned ahead in a hidden window (#169)', () => {
         metronome.stop()
     })
 
+    it('plans seconds ahead: clicks that wait for 10 s at a slow tempo', () => {
+        const { metronome, clicks, advance, setHidden, now } = harness({ countInBars: 0 })
+        metronome.setBpm(60)
+        metronome.start()
+        advance(1)
+        setHidden(true)
+        expect(clicks.filter((c) => c.at > now())).toHaveLength(10)
+        metronome.stop()
+    })
+
+    it('counts only the clicks that sound: a silent bar costs the plan nothing', () => {
+        const { metronome, clicks, advance, setHidden } = harness({
+            countInBars: 0,
+            subdivision: 4,
+            silentBars: true,
+            playBars: 1,
+            muteBars: 3
+        })
+        // Bars of 1 s, 16 clicks each: one that sounds, three silent ones.
+        metronome.setBpm(240)
+        metronome.start()
+        setHidden(true)
+        advance(9, true)
+        metronome.stop()
+        const at = sinceFirst(clicks.filter((c) => c.at <= 9))
+        expect(at).toEqual(
+            [0, 4, 8]
+                .flatMap((s) => Array.from({ length: 16 }, (_, n) => s + n / 16))
+                .map((s) => Math.round(s * 1000) / 1000)
+        )
+    })
+
     it('stops at once: every click that waits is silenced, and the next start has its own only', () => {
         const { metronome, clicks, advance, setHidden, now } = harness({ countInBars: 0 })
         metronome.setBpm(240)
