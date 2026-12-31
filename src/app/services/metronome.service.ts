@@ -67,7 +67,7 @@ export interface CountInRequest {
     bpm: number
     /** Seconds before the beat after the last click at which `done` resolves (the player starts then). */
     lead: number
-    /** The window whose timer ends it (the player's: a popout's timers run there); the metronome's by default. */
+    /** The window whose timer ends it, with the audio clock (the player's); the metronome's by default. */
     window?: Window
 }
 
@@ -364,17 +364,24 @@ export class Metronome {
     countIn(request: CountInRequest): CountInHandle {
         let cancelled = false
         let timer: number | null = null
+        let wake: Wake | null = null
         const timers = request.window ?? this.win
+        /** From the window's timer or the audio clock, whichever comes: the other one must not. */
+        const over = (): void => {
+            cancelled = true
+            if (timer !== null) timers.clearTimeout(timer)
+            timer = null
+            wake?.cancel()
+            wake = null
+            this.countIns--
+        }
         this.countIns++
         const nodes: AudioScheduledSourceNode[] = []
         let finish: (ok: boolean) => void = () => {}
         const done = new Promise<boolean>((resolve) => (finish = resolve))
         const cancel = (): void => {
             if (cancelled) return
-            cancelled = true
-            if (timer !== null) timers.clearTimeout(timer)
-            timer = null
-            this.countIns--
+            over()
             this.rest(0)
             silence(nodes)
             nodes.length = 0
@@ -404,21 +411,21 @@ export class Metronome {
                     nodes.push(...this.click(context, start + n * beat, kind))
                 }
                 const end = start + request.beats * beat - request.lead
-                const delay = Math.max(0, (end - context.currentTime) * 1000)
-                timer = timers.setTimeout(() => {
-                    timer = null
+                const ended = (): void => {
                     if (cancelled) return
                     // Ended: a cancel from now on changes nothing.
-                    cancelled = true
+                    over()
                     nodes.length = 0
-                    this.countIns--
                     finish(true)
                     // The audio device rests once the clicks are over (after the beat they lead to).
                     this.rest(
                         Math.max(0, (start + request.beats * beat - context.currentTime) * 1000) +
                             150
                     )
-                }, delay)
+                }
+                // A hidden window's timer comes late (#169).
+                wake = wakeAt(context, end, ended)
+                timer = timers.setTimeout(ended, Math.max(0, (end - context.currentTime) * 1000))
             })
         return { done, cancel }
     }

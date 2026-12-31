@@ -1161,3 +1161,49 @@ describe('Metronome.countIn: a cancel after the end', () => {
         expect(suspends()).toBe(before + 1)
     })
 })
+
+describe('Metronome.countIn in a hidden window (#169)', () => {
+    /** Lets the promises of the count-in run. */
+    const settle = async (): Promise<void> => {
+        for (let n = 0; n < 3; n++) await Promise.resolve()
+    }
+
+    it('ends in time, so the recording starts on its beat', async () => {
+        const { metronome, clicks, advance, setHidden, wakes, timeouts } = harness()
+        setHidden(true)
+        const count = metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 150, lead: 0 })
+        let done = null as boolean | null
+        void count.done.then((ok) => (done = ok))
+        await settle()
+        // 4 beats of 0.4 s after the first click; the page's timers run at whole seconds here.
+        advance(clicks[0]!.at + 1.59)
+        await settle()
+        expect(done).toBeNull()
+        advance(0.02)
+        await settle()
+        expect(done).toBe(true)
+        // Only the rest of the audio device is still to come.
+        expect([...wakes].filter((w) => w.onended)).toEqual([])
+        expect(timeouts.size).toBe(1)
+    })
+
+    it('a cancel leaves nothing that waits', async () => {
+        const { metronome, advance, wakes, timeouts } = harness()
+        const count = metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 150, lead: 0 })
+        await settle()
+        advance(0.5)
+        count.cancel()
+        expect(await count.done).toBe(false)
+        advance(0.1)
+        expect([...wakes].filter((w) => w.onended)).toEqual([])
+        expect(timeouts.size).toBe(0)
+    })
+
+    it("ends on the window's timer where the browser has no node to wake from", async () => {
+        const { metronome, advance } = harness({}, { wakes: false })
+        const count = metronome.countIn({ beats: 2, beatsPerBar: 4, bpm: 120, lead: 0 })
+        await settle()
+        advance(1.1)
+        expect(await count.done).toBe(true)
+    })
+})
