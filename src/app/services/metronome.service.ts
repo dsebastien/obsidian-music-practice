@@ -486,7 +486,15 @@ export class Metronome {
         if (moved) this.changed()
     }
 
-    private readonly onVisibility = (): void => this.pass()
+    /**
+     * The window hides or shows, while the metronome runs. The system may have stopped the sound of
+     * a hidden window (a phone): it goes on when the window shows.
+     */
+    private readonly onVisibility = (): void => {
+        const stopped = this.context?.state !== 'running'
+        if (stopped && !this.win.document.hidden) this.context?.resume().catch(() => {})
+        this.pass()
+    }
 
     /** Asks the audio clock for the next pass: at the next beat to show, within `WAKE_S`. */
     private wakeForNext(context: AudioContext): void {

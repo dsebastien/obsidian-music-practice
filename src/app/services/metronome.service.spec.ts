@@ -589,6 +589,56 @@ describe('Metronome planned ahead in a hidden window (#169)', () => {
     })
 })
 
+describe('Metronome when the system stopped the sound (#169)', () => {
+    it('sounds again when the window shows, from the click where it stopped', () => {
+        const { metronome, clicks, advance, setHidden, interrupt, resumes } = harness({
+            countInBars: 0
+        })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(1.2)
+        setHidden(true)
+        interrupt()
+        const started = resumes()
+        // The audio clock stands still: nothing more is planned, nothing is asked for.
+        advance(5)
+        const planned = clicks.length
+        advance(20)
+        expect(clicks).toHaveLength(planned)
+        expect(resumes()).toBe(started)
+        setHidden(false)
+        expect(resumes()).toBe(started + 1)
+        advance(2)
+        metronome.stop()
+        expect(sinceFirst(clicks).slice(0, 7)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3])
+        expect(metronome.state.running).toBe(false)
+    })
+
+    it('stays silent when the metronome was stopped, before or while hidden', () => {
+        const { metronome, advance, setHidden, resumes } = harness({ countInBars: 0 })
+        metronome.start()
+        advance(1)
+        setHidden(true)
+        advance(1)
+        metronome.stop()
+        const before = resumes()
+        setHidden(false)
+        advance(1)
+        expect(resumes()).toBe(before)
+    })
+
+    it('asks for nothing when the sound went on', () => {
+        const { metronome, advance, setHidden, resumes } = harness({ countInBars: 0 })
+        metronome.start()
+        const before = resumes()
+        setHidden(true)
+        advance(2)
+        setHidden(false)
+        expect(resumes()).toBe(before)
+        metronome.stop()
+    })
+})
+
 describe('Metronome sounds (#161)', () => {
     it('clicks the beep by default, at the first versions levels', () => {
         const { metronome, played, advance } = harness({ countInBars: 0, volume: 1 })
