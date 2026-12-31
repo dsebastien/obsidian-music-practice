@@ -268,7 +268,11 @@ export class Metronome {
     private setTempo(bpm: number): void {
         this.state.bpm = bpm
         this.place = { ...this.place, bpm }
-        // The display follows the clicks: those too near to take back must not bring the old one.
+        // A click too near to take back sounds after the change: the gap after it has the new tempo.
+        const last = this.planned.at(-1)
+        if (last && last.at > (this.context?.currentTime ?? 0))
+            this.nextAt = last.at + ((this.nextAt - last.at) * last.step.bpm) / bpm
+        // The display follows the clicks: this one must not bring the old tempo.
         for (const click of this.planned) click.step = { ...click.step, bpm }
     }
 

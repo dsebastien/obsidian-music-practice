@@ -622,6 +622,31 @@ describe('Metronome changed at a hard moment (#169)', () => {
         // The next start and Save BPM take it from here.
         expect(metronome.state).toMatchObject({ running: false, bpm: 120, beat: 0 })
     })
+
+    it('takes a tempo set just before a click from that click on', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0 })
+        metronome.setBpm(20)
+        metronome.start()
+        // The click at 3.05 s is 20 ms away: too near to move.
+        advance(3.03)
+        metronome.setBpm(300)
+        advance(1)
+        expect(live(clicks, 3.7)).toEqual([0, 3, 3.2, 3.4, 3.6])
+        metronome.stop()
+    })
+
+    it('leaves no gap of the next tempo when the trainer stops just before its bar', () => {
+        const { metronome, clicks, advance } = harness(trained)
+        metronome.setBpm(60)
+        metronome.setTrainer(true)
+        metronome.start()
+        advance(2.03)
+        metronome.setTrainer(false)
+        advance(2.5)
+        expect(metronome.state.bpm).toBe(60)
+        expect(live(clicks, 4.5)).toEqual([0, 1, 2, 3, 4])
+        metronome.stop()
+    })
 })
 
 describe('Metronome when the system stopped the sound (#169)', () => {
