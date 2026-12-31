@@ -9,25 +9,73 @@ import { Metronome } from './metronome.service'
 
 const fake = <T>(value: unknown): T => value as T
 
-/** A window whose timers run by hand, and an audio context whose clock moves by hand. */
-function harness(settings: Partial<MetronomeSettings> = {}) {
-    const clicks: { at: number; frequency: number; stops: number[] }[] = []
-    let now = 0
+/** A sound of the fake context: when it starts, and each stop asked for. */
+interface FakeClick {
+    at: number
+    frequency: number
+    stops: number[]
+}
+
+/** The silent node that wakes the metronome from the audio clock (#169). */
+interface FakeWake {
+    until: number
+    onended: (() => void) | null
+}
+
+/**
+ * A window whose timers run by hand, and an audio context whose clock moves by hand. Hidden, its
+ * timers run once a second, as a browser slows them; the audio clock goes on. `wakes: false` is a
+ * browser with no node to wake from.
+ */
+function harness(settings: Partial<MetronomeSettings> = {}, options: { wakes?: boolean } = {}) {
+    const clicks: FakeClick[] = []
+    /** The page's clock and the audio clock, in milliseconds; the audio clock stops while suspended. */
+    let page = 0
+    let audio = 0
+    const now = () => audio / 1000
     let suspends = 0
+    let resumes = 0
+    /** The nodes to wake from that did not end: the metronome keeps one at most. */
+    const wakes = new Set<FakeWake>()
     const timeouts = new Map<number, { at: number; run: () => void }>()
     let id = 0
     let interval: (() => void) | null = null
+    let contextState = 'suspended'
     class FakeContext {
         get currentTime() {
-            return now
+            return now()
+        }
+        get state() {
+            return contextState
         }
         destination = {}
-        resume = () => Promise.resolve()
-        suspend = () => {
-            suspends++
+        resume = () => {
+            resumes++
+            contextState = 'running'
             return Promise.resolve()
         }
-        close = () => Promise.resolve()
+        suspend = () => {
+            suspends++
+            contextState = 'suspended'
+            return Promise.resolve()
+        }
+        close = () => {
+            contextState = 'closed'
+            return Promise.resolve()
+        }
+        createConstantSource =
+            options.wakes === false
+                ? undefined
+                : () => {
+                      const wake: FakeWake = { until: Infinity, onended: null }
+                      return Object.assign(wake, {
+                          offset: { value: 1 },
+                          connect: (dest: unknown) => dest,
+                          disconnect: () => {},
+                          start: () => wakes.add(wake),
+                          stop: (at = 0) => (wake.until = at)
+                      })
+                  }
         createOscillator() {
             const stops: number[] = []
             const node = {
@@ -38,7 +86,7 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
                 },
                 connect: (gain: unknown) => gain,
                 start: (at: number) => clicks.push({ at, frequency: node.frequency.value, stops }),
-                stop: (at = now) => stops.push(at)
+                stop: (at = now()) => stops.push(at)
             }
             return node
         }
@@ -66,8 +114,15 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         played.push({ sound, kind, at, level })
         return playClick(context, destination, sound, kind, at, level)
     }
+    const watchers = new Set<() => void>()
+    const doc = {
+        hidden: false,
+        addEventListener: (_type: 'visibilitychange', fn: () => void) => watchers.add(fn),
+        removeEventListener: (_type: 'visibilitychange', fn: () => void) => watchers.delete(fn)
+    }
     const win = {
         AudioContext: FakeContext,
+        document: doc,
         setInterval: (fn: () => void) => {
             interval = fn
             return 1
@@ -76,25 +131,35 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
             interval = null
         },
         setTimeout: (fn: () => void, ms: number) => {
-            timeouts.set(++id, { at: now + ms / 1000, run: fn })
+            timeouts.set(++id, { at: page + ms, run: fn })
             return id
         },
         clearTimeout: (n: number) => timeouts.delete(n)
     }
-    const config = { ...createDefaultMetronomeSettings(), ...settings }
+    let config = { ...createDefaultMetronomeSettings(), ...settings }
     const metronome = new Metronome(fake<Window>(win), () => config, play)
-    /** Move the clock on, running the scheduler and the beat display as they fall due. */
-    const advance = (seconds: number) => {
-        const end = now + seconds
-        while (now < end - 1e-9) {
-            now = Math.min(end, now + 0.025)
-            interval?.()
-            for (const [key, t] of [...timeouts].sort((a, b) => a[1].at - b[1].at))
-                if (t.at <= now + 1e-9) {
-                    timeouts.delete(key)
-                    t.run()
+    /** Moves both clocks on; `busy`: the page's thread runs nothing meanwhile. */
+    const advance = (seconds: number, busy = false) => {
+        const steps = Math.round(seconds * 1000)
+        for (let n = 1; n <= steps; n++) {
+            page++
+            if (contextState === 'running') audio++
+            if (busy && n < steps) continue
+            for (const wake of [...wakes])
+                if (wake.until <= now() && contextState === 'running') {
+                    wakes.delete(wake)
+                    wake.onended?.()
                 }
+            if (page % (doc.hidden ? 1000 : 25) === 0) interval?.()
+            if (doc.hidden && page % 1000 !== 0) continue
+            for (const [key, t] of [...timeouts].sort((a, b) => a[1].at - b[1].at))
+                if (t.at <= page + 1e-6 && timeouts.delete(key)) t.run()
         }
+    }
+    /** Hides or shows the window, as a minimize and a restore do. */
+    const setHidden = (hidden: boolean) => {
+        doc.hidden = hidden
+        for (const watcher of [...watchers]) watcher()
     }
     return {
         metronome,
@@ -102,11 +167,24 @@ function harness(settings: Partial<MetronomeSettings> = {}) {
         played,
         advance,
         config,
+        /** New settings, as the plugin stores them: another object. */
+        change: (next: Partial<MetronomeSettings>) => (config = { ...config, ...next }),
         suspends: () => suspends,
+        resumes: () => resumes,
+        /** The system stops the sound (a phone), not the metronome. */
+        interrupt: () => (contextState = 'suspended'),
+        setHidden,
+        wakes,
+        watchers,
+        timeouts,
         win,
-        now: () => now
+        now
     }
 }
+
+/** Seconds since the first click, to the millisecond. */
+const sinceFirst = (clicks: readonly { at: number }[]): number[] =>
+    clicks.map((c) => Math.round((c.at - clicks[0]!.at) * 1000) / 1000)
 
 describe('Metronome stop (#169)', () => {
     it('silences the clicks that are planned and the one that still rings, no older one', () => {
@@ -144,6 +222,89 @@ describe('Metronome stop (#169)', () => {
         metronome.stop()
         expect(clicks.length).toBeGreaterThan(0)
         for (const click of clicks) expect(click.stops.at(-1)).toBe(0)
+    })
+})
+
+describe('Metronome after a busy moment (#169)', () => {
+    it('skips the missed clicks and goes on on the grid it left, accents on beat one', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0, subdivision: 2 })
+        // A click each 0.25 s, a bar each 2 s.
+        metronome.setBpm(120)
+        metronome.start()
+        advance(1.1)
+        advance(0.75, true)
+        advance(3)
+        metronome.stop()
+        const at = sinceFirst(clicks)
+        // Those at 1.25, 1.5 and 1.75 s fell in the busy moment (1.05 to 1.8 s).
+        expect(at.slice(0, 7)).toEqual([0, 0.25, 0.5, 0.75, 1, 2, 2.25])
+        expect(at.every((s) => s % 0.25 === 0)).toBe(true)
+        const accents = clicks.filter((c) => c.frequency === 1600)
+        expect(sinceFirst(clicks).filter((_, n) => accents.includes(clicks[n]!))).toEqual([0, 2, 4])
+    })
+
+    it('counts the bars it missed: the trainer steps and the silent bars stay in place', () => {
+        const { metronome, played, advance } = harness({
+            countInBars: 0,
+            beatsPerBar: 2,
+            silentBars: true,
+            playBars: 2,
+            muteBars: 1,
+            trainerBars: 3,
+            trainerStep: 60
+        })
+        metronome.setBpm(120)
+        metronome.setTrainer(true)
+        metronome.start()
+        // Bars of 1 s: two that sound (one missed in full), a silent one, then 180 BPM.
+        advance(0.9)
+        advance(1.2, true)
+        advance(1.6)
+        metronome.stop()
+        expect(sinceFirst(played)).toEqual([0, 0.5, 3, 3.333, 3.667])
+        expect(metronome.state.bpm).toBe(180)
+    })
+
+    it('counts the missed clicks of the count-in: the first bar starts when it was due', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 1, beatsPerBar: 4 })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(0.2)
+        advance(1.5, true)
+        advance(1)
+        metronome.stop()
+        expect(sinceFirst(clicks)).toEqual([0, 2, 2.5])
+        expect(clicks.map((c) => c.frequency)).toEqual([2000, 1600, 1100])
+    })
+
+    it('shows the beat of now at once, with no flash for the beats it missed', () => {
+        const { metronome, advance } = harness({ countInBars: 0 })
+        metronome.setBpm(120)
+        metronome.start()
+        // Beats at 0.05, 0.55, 1.05, 1.55, 2.05 s: three shown.
+        advance(1.2)
+        expect(metronome.state).toMatchObject({ beat: 2, pulse: 3 })
+        let changes = 0
+        metronome.subscribe(() => changes++)
+        advance(1.2, true)
+        expect(metronome.state).toMatchObject({ beat: 0, pulse: 3 })
+        expect(changes).toBe(1)
+        advance(0.2)
+        expect(metronome.state).toMatchObject({ beat: 1, pulse: 4 })
+        metronome.stop()
+    })
+
+    it('takes an hour without a call in its stride', () => {
+        const { metronome, clicks, advance } = harness({ countInBars: 0, subdivision: 4 })
+        metronome.setBpm(300)
+        metronome.start()
+        advance(1)
+        const before = clicks.length
+        advance(3600, true)
+        // The look-ahead's clicks only, on the grid.
+        expect(clicks.length - before).toBeLessThanOrEqual(3)
+        for (const at of sinceFirst(clicks)) expect((at * 1000) % 50).toBe(0)
+        metronome.stop()
     })
 })
 

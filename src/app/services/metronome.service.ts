@@ -49,7 +49,10 @@ export interface MetronomeState {
     item: MetronomeItem | null
     /** The count-in is playing (#77). */
     countIn: boolean
-    /** Beats sounded since the start, count-in included: the flash follows it (#77). */
+    /**
+     * Beats shown since the start, count-in included: the flash follows it (#77). A beat that a busy
+     * window missed is not one, so nothing flashes late (#169).
+     */
     pulse: number
     /** The item's time signature, used instead of the settings' beats and clicks (#77). */
     meter: ItemMeter | null
@@ -360,12 +363,15 @@ export class Metronome {
         this.listeners.clear()
     }
 
-    /** Schedules every click due before the look-ahead window ends. */
+    /**
+     * Schedules every click due before the look-ahead window ends. After a stall (a busy window, a
+     * slowed timer) the clicks it missed are counted but never played: the next one is on the grid
+     * they left, with its accent, its bar and its tempo (#169).
+     */
     private schedule(): void {
         const context = this.context
         if (!context || !this.state.running) return
-        // After a stall (a busy window, a throttled tab), go on from now: never play the missed clicks at once.
-        if (this.nextAt < context.currentTime) this.nextAt = context.currentTime + 0.02
+        let missed = false
         while (this.nextAt < context.currentTime + LOOKAHEAD_S) {
             // The settings are read at each click: a change is heard at once (#161).
             const step = stepFrom(this.place, {
@@ -375,11 +381,17 @@ export class Metronome {
                 taps: this.taps
             })
             this.state.bpm = step.bpm
-            if (step.kind) this.plan(context, this.nextAt, step.kind)
-            this.showBeat(context, this.nextAt, step)
+            if (this.nextAt < context.currentTime) {
+                this.show(step, false)
+                missed = true
+            } else {
+                if (step.kind) this.plan(context, this.nextAt, step.kind)
+                this.showBeat(context, this.nextAt, step)
+            }
             this.nextAt += step.seconds
             this.place = step.next
         }
+        if (missed) this.changed()
     }
 
     /** A click of the running metronome: kept until it is over, so that Stop can silence it. */
@@ -442,6 +454,14 @@ export class Metronome {
         this.previewNodes = []
     }
 
+    /** The display's state at a click; `pulse`: the beat flashes. */
+    private show(step: Step, pulse: boolean): void {
+        this.state.beat = step.beat
+        this.state.countIn = step.countIn
+        this.state.silent = step.silent
+        if (pulse) this.state.pulse++
+    }
+
     /**
      * Moves the beat display when the click sounds; a beat (not a subdivision) also pulses. A silent
      * bar of the exercise says so (#161).
@@ -451,10 +471,7 @@ export class Metronome {
         const id = this.win.setTimeout(() => {
             this.pending.delete(id)
             if (!this.state.running) return
-            this.state.beat = step.beat
-            this.state.countIn = step.countIn
-            this.state.silent = step.silent
-            if (step.onBeat) this.state.pulse++
+            this.show(step, step.onBeat)
             this.changed()
         }, delay)
         this.pending.add(id)
