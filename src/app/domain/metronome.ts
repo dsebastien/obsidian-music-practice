@@ -227,6 +227,100 @@ export function tickKind(tick: number, beatsPerBar: number, subdivision: Subdivi
 export const beatOf = (tick: number, beatsPerBar: number, subdivision: Subdivision): number =>
     Math.floor((tick % (beatsPerBar * subdivision)) / subdivision)
 
+/** Where a run of the metronome is: what its next click depends on, besides the settings (#169). */
+export interface Place {
+    /** Clicks since the start, or since other beats or clicks started a new bar. */
+    tick: number
+    /** The bar now (from 0, the first bar after the count-in), for silent bars; -1 before it. */
+    bar: number
+    /** Full bars played since the speed trainer started from its tempo. */
+    bars: number
+    /** Count-in clicks before the first bar: all of them, and those left. */
+    countIn: number
+    countInLeft: number
+    bpm: number
+    /** The meter of the last click; 0 before the first bar. */
+    beatsPerBar: number
+    subdivision: number
+}
+
+/** What the click at a place is, and the place after it (#169). */
+export interface Step {
+    /** Null when nothing sounds: a silent beat or a silent bar. */
+    kind: TickKind | null
+    beat: number
+    /** A beat, not a subdivision. */
+    onBeat: boolean
+    countIn: boolean
+    silent: boolean
+    bpm: number
+    /** Seconds to the next click. */
+    seconds: number
+    next: Place
+}
+
+/** What a run follows besides its place: the settings, the meter and the speed trainer now. */
+export interface RunSettings {
+    settings: Pick<MetronomeSettings, 'accents' | 'silentBars' | 'playBars' | 'muteBars'>
+    beatsPerBar: number
+    subdivision: Subdivision
+    trainer: Trainer | null
+    /** Manual steps of the trainer. */
+    taps: number
+}
+
+/** The first click of a run, `countIn` count-in clicks before the first bar. */
+export const firstPlace = (bpm: number, countIn: number): Place => ({
+    tick: 0,
+    bar: -1,
+    bars: 0,
+    countIn,
+    countInLeft: countIn,
+    bpm,
+    beatsPerBar: 0,
+    subdivision: 0
+})
+
+/** The click at `place`, with the settings as they are now. */
+export function stepFrom(place: Place, run: RunSettings): Step {
+    const { settings, beatsPerBar, subdivision, trainer, taps } = run
+    // The count-in: one click a beat, then the first bar starts (#77).
+    if (place.countInLeft > 0) {
+        const beat = (place.countIn - place.countInLeft) % beatsPerBar
+        return {
+            kind: beat === 0 ? 'count' : 'beat',
+            beat,
+            onBeat: true,
+            countIn: true,
+            silent: false,
+            bpm: place.bpm,
+            seconds: tickSeconds(place.bpm, 1),
+            next: { ...place, countInLeft: place.countInLeft - 1 }
+        }
+    }
+    // Beats per bar or clicks changed while playing: start a new bar, so accents stay on beat one.
+    const same = beatsPerBar === place.beatsPerBar && subdivision === place.subdivision
+    const tick = same ? place.tick : 0
+    const kind = tickKind(tick, beatsPerBar, subdivision)
+    const newBar = kind === 'accent'
+    const played = newBar && tick > 0
+    const bar = place.bar + (newBar ? 1 : 0)
+    const bars = place.bars + (played ? 1 : 0)
+    const bpm = played && trainer ? trainerBpm(trainer, bars, taps) : place.bpm
+    const beat = beatOf(tick, beatsPerBar, subdivision)
+    const silent = isSilentBar(settings, bar)
+    return {
+        kind: silent ? null : markedKind(kind, beat, accentsFor(settings.accents, beatsPerBar)),
+        beat,
+        onBeat: kind !== 'sub',
+        countIn: false,
+        silent,
+        bpm,
+        seconds: tickSeconds(bpm, subdivision),
+        next: { ...place, tick: tick + 1, bar, bars, bpm, beatsPerBar, subdivision }
+    }
+}
+
 export interface Trainer {
     /** The BPM the trainer started from. */
     start: number
