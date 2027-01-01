@@ -71,8 +71,14 @@ const hasWords = (literal: string): boolean =>
 describe('UI texts', () => {
     it('are keys of the catalog, not string literals in the source', async () => {
         const found: string[] = []
-        for (const name of sources()) {
-            const source = await Bun.file(`${SRC}/${name}`).text()
+        // Read together: one after another takes seconds on a busy machine
+        const files = await Promise.all(
+            sources().map(async (name) => ({
+                name,
+                source: await Bun.file(`${SRC}/${name}`).text()
+            }))
+        )
+        for (const { name, source } of files) {
             const allowed = ALLOWED[name] ?? []
             for (const pattern of PATTERNS) {
                 for (const match of source.matchAll(pattern)) {
