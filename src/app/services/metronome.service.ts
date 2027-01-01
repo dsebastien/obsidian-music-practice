@@ -151,6 +151,8 @@ export class Metronome {
     private readonly pending = new Set<number>()
     /** Count-ins clicking now (#75): the audio device rests only when none is. */
     private countIns = 0
+    /** When the last clicks of the count-ins that are done are over, on the audio clock. */
+    private countedUntil = 0
 
     constructor(
         private readonly win: Window,
@@ -325,7 +327,7 @@ export class Metronome {
         this.state.silent = false
         // Let the audio device rest until the next start. A player's count-in that clicks now keeps
         // it: its clicks would sound at the next start. It lets the device rest itself.
-        if (this.countIns === 0) this.context?.suspend().catch(() => {})
+        this.sleep()
         this.changed()
     }
 
@@ -394,6 +396,7 @@ export class Metronome {
                     // Ended: a cancel from now on changes nothing.
                     over()
                     nodes.length = 0
+                    this.countedUntil = Math.max(this.countedUntil, start + request.beats * beat)
                     finish(true)
                     // The audio device rests once the clicks are over (after the beat they lead to).
                     this.rest(
@@ -416,10 +419,20 @@ export class Metronome {
         const id = this.win.setTimeout(() => {
             this.pending.delete(id)
             then?.()
-            if (!this.state.running && this.countIns === 0) this.context?.suspend().catch(() => {})
+            this.sleep()
         }, ms)
         this.pending.add(id)
         return id
+    }
+
+    /** Suspends the audio context now, unless something uses it; the last clicks of a count-in first sound. */
+    private sleep(): void {
+        const context = this.context
+        if (!context || this.state.running || this.countIns > 0) return
+        const left = this.countedUntil - context.currentTime
+        // Not when the system stopped the clock: it would never get there.
+        if (left > 0 && context.state === 'running') this.rest(left * 1000 + 150)
+        else context.suspend().catch(() => {})
     }
 
     /** Drops the rest of the last preview: what plays now needs the device. */

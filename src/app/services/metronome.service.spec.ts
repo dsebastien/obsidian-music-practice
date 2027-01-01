@@ -1566,4 +1566,37 @@ describe('Metronome kept right by each call (#169)', () => {
         advance(1)
         expect(suspends()).toBe(before + 1)
     })
+
+    it('lets the last clicks of a count-in sound after it said it is done, then rests the device', async () => {
+        for (const then of ['stop', 'cancel another'] as const) {
+            const { metronome, clicks, advance, suspends, now } = harness({ countInBars: 0 })
+            const before = suspends()
+            const handle = metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 60, lead: 2 })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            // Done two beats early: the clicks at 2.05 and 3.05 s still wait.
+            advance(2.06)
+            expect(await handle.done).toBe(true)
+            if (then === 'stop') metronome.stop()
+            else metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 60, lead: 0 }).cancel()
+            advance(1.5)
+            expect(suspends()).toBe(before)
+            expect(clicks.every((c) => c.at < now())).toBe(true)
+            advance(1)
+            expect(suspends()).toBeGreaterThan(before)
+        }
+    })
+
+    it('waits for no last click when the system stopped the sound', async () => {
+        const { metronome, advance, suspends, interrupt, timeouts } = harness({ countInBars: 0 })
+        const handle = metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 60, lead: 2 })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        advance(2.06)
+        expect(await handle.done).toBe(true)
+        interrupt()
+        const before = suspends()
+        metronome.stop()
+        // Its clock stands still: a wait for it would never end.
+        expect(suspends()).toBe(before + 1)
+        expect(timeouts.size).toBe(0)
+    })
 })
