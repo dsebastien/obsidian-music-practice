@@ -10,17 +10,22 @@ import {
     isSilentBar,
     markedKind,
     nextMark,
+    stepFrom,
     withMark,
     bpmFromTaps,
     clampBpm,
     countInBeats,
     createDefaultMetronomeSettings,
     drillCountIn,
+    firstPlace,
     meterLabel,
     meterOf,
     tickKind,
     tickSeconds,
-    trainerBpm
+    trainerBpm,
+    type Place,
+    type RunSettings,
+    type Step
 } from './metronome'
 
 describe('metronome', () => {
@@ -62,6 +67,68 @@ describe('metronome', () => {
     it('never slows down toward a target below the start, and reads taps after a pause', () => {
         expect(trainerBpm({ start: 100, step: 2, everyBars: 1, target: 80 }, 3)).toBe(106)
         expect(bpmFromTaps([0, 500, 5000, 5500, 6000])).toBe(120)
+    })
+})
+
+describe('the clicks of a run (#169)', () => {
+    const run = (change: Partial<RunSettings> = {}): RunSettings => ({
+        settings: createDefaultMetronomeSettings(),
+        beatsPerBar: 2,
+        subdivision: 1,
+        trainer: null,
+        taps: 0,
+        ...change
+    })
+    /** `count` steps from `place`, and the place after them. */
+    const walk = (place: Place, count: number, by: RunSettings): { steps: Step[]; at: Place } => {
+        const steps: Step[] = []
+        let at = place
+        for (let n = 0; n < count; n++) {
+            const step = stepFrom(at, by)
+            steps.push(step)
+            at = step.next
+        }
+        return { steps, at }
+    }
+
+    it('counts in with one click a beat, then plays the bars with their subdivisions', () => {
+        const { steps } = walk(firstPlace(120, 2), 6, run({ subdivision: 2 }))
+        expect(steps.map((s) => [s.kind, s.beat, s.countIn, s.onBeat, s.seconds])).toEqual([
+            ['count', 0, true, true, 0.5],
+            ['beat', 1, true, true, 0.5],
+            ['accent', 0, false, true, 0.25],
+            ['sub', 0, false, false, 0.25],
+            ['beat', 1, false, true, 0.25],
+            ['sub', 1, false, false, 0.25]
+        ])
+    })
+
+    it('steps the trainer after a full bar, never at the first one', () => {
+        const trainer = { start: 100, step: 5, everyBars: 1, target: 108 }
+        const { steps } = walk(firstPlace(100, 0), 7, run({ trainer }))
+        expect(steps.map((s) => s.bpm)).toEqual([100, 100, 105, 105, 108, 108, 108])
+        expect(steps[2]!.seconds).toBeCloseTo(60 / 105)
+    })
+
+    it('says nothing sounds in a silent bar and on a silent beat, and goes on counting', () => {
+        const settings = {
+            ...createDefaultMetronomeSettings(),
+            silentBars: true,
+            playBars: 1,
+            muteBars: 1,
+            accents: { '2': ['accent' as const, 'silent' as const] }
+        }
+        const { steps } = walk(firstPlace(100, 0), 5, run({ settings }))
+        expect(steps.map((s) => s.kind)).toEqual(['accent', null, null, null, 'accent'])
+        expect(steps.map((s) => s.silent)).toEqual([false, false, true, true, false])
+        expect(steps.map((s) => s.beat)).toEqual([0, 1, 0, 1, 0])
+    })
+
+    it('starts a new bar when the beats or the clicks change', () => {
+        const { at } = walk(firstPlace(100, 0), 1, run({ beatsPerBar: 4 }))
+        const { steps } = walk(at, 3, run({ beatsPerBar: 3 }))
+        expect(steps.map((s) => s.kind)).toEqual(['accent', 'beat', 'beat'])
+        expect(steps[0]!.next.bar).toBe(1)
     })
 })
 
