@@ -86,7 +86,7 @@
         "@coderline/alphatab": "1.9.0",
         "@dsebastien/music-notation": "0.31.2",
         "fft.js": "4.0.4",
-        "immer": "11.2.14",
+        "immer": "11.2.26",
         "zod": "4.6.7"
     },
     "overrides": {
