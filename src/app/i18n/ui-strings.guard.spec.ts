@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
 
 /**
  * A text the plugin shows goes through the catalog (`t('area.key')`), never a string literal in
@@ -69,10 +70,10 @@ const hasWords = (literal: string): boolean =>
     /[A-Za-zÀ-ɏ]{2,}/.test(literal.replace(/\$\{[^}]*\}/g, ''))
 
 describe('UI texts', () => {
-    it('are keys of the catalog, not string literals in the source', async () => {
+    it('are keys of the catalog, not string literals in the source', () => {
         const found: string[] = []
         for (const name of sources()) {
-            const source = await Bun.file(`${SRC}/${name}`).text()
+            const source = readFileSync(`${SRC}/${name}`, 'utf8')
             const allowed = ALLOWED[name] ?? []
             for (const pattern of PATTERNS) {
                 for (const match of source.matchAll(pattern)) {
