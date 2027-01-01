@@ -323,8 +323,9 @@ export class Metronome {
         this.state.beat = 0
         this.state.countIn = false
         this.state.silent = false
-        // Let the audio device rest until the next start.
-        this.context?.suspend().catch(() => {})
+        // Let the audio device rest until the next start. A player's count-in that clicks now keeps
+        // it: its clicks would sound at the next start. It lets the device rest itself.
+        if (this.countIns === 0) this.context?.suspend().catch(() => {})
         this.changed()
     }
 

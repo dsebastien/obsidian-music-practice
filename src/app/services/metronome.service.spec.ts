@@ -1400,3 +1400,170 @@ describe('Metronome.countIn in a hidden window (#169)', () => {
         expect(await count.done).toBe(true)
     })
 })
+
+describe('Metronome trainer and steps by hand (#169)', () => {
+    /** Bars of 1 s at 120 BPM; 10 BPM more every 4 bars. */
+    const trained = () => {
+        const h = harness({ beatsPerBar: 2, countInBars: 0, trainerStep: 10, trainerBars: 4 })
+        h.metronome.setBpm(120)
+        return h
+    }
+
+    it('keeps the steps by hand when the next bar starts', () => {
+        const { metronome, advance } = trained()
+        metronome.setTrainer(true)
+        metronome.start()
+        advance(0.5)
+        metronome.stepUp()
+        metronome.stepUp()
+        advance(1)
+        expect(metronome.state.bpm).toBe(140)
+    })
+
+    it('counts no step twice at the next start', () => {
+        const { metronome, advance } = trained()
+        metronome.setTrainer(true)
+        metronome.start()
+        advance(0.5)
+        metronome.stepUp()
+        metronome.stepUp()
+        metronome.stop()
+        metronome.start()
+        advance(1.5)
+        expect(metronome.state.bpm).toBe(140)
+    })
+
+    it('drops the steps by hand at a tempo set by hand', () => {
+        const { metronome, advance } = trained()
+        metronome.setTrainer(true)
+        metronome.start()
+        advance(0.5)
+        metronome.stepUp()
+        metronome.stepUp()
+        metronome.setBpm(100)
+        advance(2)
+        expect(metronome.state.bpm).toBe(100)
+    })
+
+    it('counts its bars from the moment it is turned on', () => {
+        const { metronome, advance } = trained()
+        metronome.start()
+        advance(7.5)
+        metronome.setTrainer(true)
+        advance(2)
+        expect(metronome.state.bpm).toBe(120)
+    })
+})
+
+describe('Metronome kept right by each call (#169)', () => {
+    it('rests the audio device at Stop', () => {
+        const { metronome, advance, suspends } = harness()
+        metronome.start()
+        advance(1)
+        const before = suspends()
+        metronome.stop()
+        expect(suspends()).toBe(before + 1)
+    })
+
+    it('tells of a tempo and a trainer set while it is stopped', () => {
+        const { metronome } = harness()
+        let told = 0
+        metronome.subscribe(() => told++)
+        metronome.setBpm(99)
+        metronome.setTrainer(true)
+        expect(told).toBe(2)
+    })
+
+    it('loses no click to a change, whatever the moment, while hidden', () => {
+        for (let ms = 0; ms < 80; ms += 3) {
+            const { metronome, clicks, advance, setHidden } = harness({ countInBars: 0 })
+            metronome.setBpm(240)
+            metronome.start()
+            setHidden(true)
+            advance(1 + ms / 1000)
+            metronome.setBpm(240)
+            // At once: the next call can come after the click. One that was taken back has a stop.
+            const sounding = clicks.filter((c) => c.at < 2 && c.stops.at(-1) !== 0)
+            expect(sounding.map((c) => Math.round(c.at * 1000)).sort((a, b) => a - b)).toEqual([
+                50, 300, 550, 800, 1050, 1300, 1550, 1800
+            ])
+            metronome.stop()
+        }
+    })
+
+    it('hears a change made 60 ms before a click', () => {
+        const { metronome, played, advance, change } = harness({ countInBars: 0, volume: 1 })
+        metronome.setBpm(120)
+        metronome.start()
+        // The click at 1.05 s is planned; the page's next call is at 1 s.
+        advance(0.99)
+        change({ volume: 0.5 })
+        advance(0.2)
+        metronome.stop()
+        const last = played.filter((c) => Math.abs(c.at - 1.05) < 0.001).at(-1)!
+        expect(last.level).toBeCloseTo(0.35)
+    })
+
+    it('keeps its one wake when the window hides and shows', () => {
+        const { metronome, advance, setHidden, wakesMade } = harness({ countInBars: 0 })
+        metronome.start()
+        // Hidden in the middle of a beat: the wake that waits for the click is too late now.
+        for (let n = 0; n < 5; n++) {
+            advance(0.2)
+            setHidden(true)
+            advance(0.2)
+            setHidden(false)
+        }
+        setHidden(true)
+        const before = wakesMade.length
+        advance(2)
+        // One each 50 ms at most, and one more for each click.
+        expect(wakesMade.length - before).toBeLessThan(50)
+        metronome.stop()
+    })
+
+    it('fills the plan by the clicks that sound, also later on', () => {
+        const { metronome, played, advance, setHidden, now } = harness({
+            countInBars: 0,
+            subdivision: 4,
+            silentBars: true,
+            playBars: 1,
+            muteBars: 1
+        })
+        metronome.setBpm(240)
+        metronome.start()
+        setHidden(true)
+        for (let n = 0; n < 20; n++) {
+            advance(0.5)
+            expect(played.at(-1)!.at - now()).toBeGreaterThan(4)
+        }
+        metronome.stop()
+    })
+
+    it('flashes for a beat shown a little late', () => {
+        const { metronome, advance } = harness({ countInBars: 0 })
+        metronome.setBpm(120)
+        metronome.start()
+        advance(0.5)
+        // The beat at 0.55 s is shown 50 ms late.
+        advance(0.1, true)
+        expect(metronome.state.pulse).toBe(2)
+        metronome.stop()
+    })
+
+    it("leaves a player's count-in alone at Stop: its clicks sound now, not at the next start", async () => {
+        const { metronome, clicks, advance, suspends, now } = harness({ countInBars: 0 })
+        const before = suspends()
+        const handle = metronome.countIn({ beats: 4, beatsPerBar: 4, bpm: 60, lead: 0 })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        advance(1.5)
+        metronome.stop()
+        expect(suspends()).toBe(before)
+        advance(3)
+        expect(await handle.done).toBe(true)
+        expect(clicks.every((c) => c.at < now())).toBe(true)
+        // The device rests once it is over.
+        advance(1)
+        expect(suspends()).toBe(before + 1)
+    })
+})
